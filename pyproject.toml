@@ -80,7 +80,12 @@ override-dependencies = ["opencv-python-headless; sys_platform == 'never'"]
 # onnxruntime 1.24 dropped Python 3.10: its metadata still allows it, but it
 # ships no cp310 wheels. Hold the 3.10 fork of the lock on the last release
 # that does.
-constraint-dependencies = ["onnxruntime<1.24; python_full_version < '3.11'"]
+# RVC4 and Hailo use NumPy 1.x for their vendor SDKs. ml-dtypes 0.7 requires
+# NumPy 2 and its extension fails to import after the platform pins NumPy 1.x.
+constraint-dependencies = [
+  "onnxruntime<1.24; python_full_version < '3.11'",
+  "ml-dtypes<0.7",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
