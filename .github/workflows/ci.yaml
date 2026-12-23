@@ -85,7 +85,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -111,7 +111,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -133,6 +133,11 @@ jobs:
 
   typecheck:
     name: Type check
+    if: &trusted >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]' &&
+       github.actor != 'dependabot[bot]')
     needs: pre-commit
     runs-on: ubuntu-latest
     # `id-token: write` lets google-github-actions/auth request the GitHub
@@ -150,7 +155,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -202,13 +207,16 @@ jobs:
   unit:
     name: Unit tests
     needs: [docs, typecheck]
+    if: >-
+      ${{ !cancelled() && needs.docs.result == 'success' &&
+      (needs.typecheck.result == 'success' || needs.typecheck.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -228,11 +236,6 @@ jobs:
           "luxonis-ml[data,nn_archive,s3,gcs,telemetry] @ git+https://github.com/luxonis/luxonis-ml.git@${ML_REF}"
 
       - name: Run unit tests
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_S3_ENDPOINT_URL: ${{ secrets.AWS_S3_ENDPOINT_URL }}
-          HUBAI_API_KEY: ${{ secrets.HUBAI_API_KEY }}
         run: |
           uv run --no-sync pytest tests/unit -n auto \
             --junitxml junit-unit.xml -o junit_family=legacy \
@@ -240,7 +243,7 @@ jobs:
             --cov-report xml:coverage-unit.xml
 
       - name: Upload test results to Codecov
-        if: ${{ always() && github.event_name == 'pull_request' && !inputs.modelconv_ref }}
+        if: ${{ always() && github.event_name == 'pull_request' && !inputs.modelconv_ref && needs.typecheck.result == 'success' }}
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -262,6 +265,7 @@ jobs:
 
   resolve-matrix:
     name: Resolve matrix
+    if: *trusted
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.resolve.outputs.include }}
@@ -270,7 +274,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           # Needed to diff the pull request against its base.
           fetch-depth: 0
           persist-credentials: false
@@ -331,7 +335,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Set up Docker
@@ -460,8 +464,11 @@ jobs:
   # Only a pull request of this repository reports to Codecov, see the unit job.
   coverage:
     name: Upload coverage
-    needs: [unit, integration]
-    if: ${{ always() && github.event_name == 'pull_request' && !inputs.modelconv_ref && needs.unit.result == 'success' && (needs.integration.result == 'success' || needs.integration.result == 'skipped') }}
+    needs: [unit, integration, resolve-matrix]
+    if: >-
+      always() && github.event_name == 'pull_request' && !inputs.modelconv_ref &&
+      needs.resolve-matrix.result == 'success' && needs.unit.result == 'success' &&
+      (needs.integration.result == 'success' || needs.integration.result == 'skipped')
     runs-on: ubuntu-latest
 
     permissions:
@@ -475,7 +482,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.modelconv_ref && 'Luxonis/modelconverter' || github.repository }}
-          ref: ${{ inputs.modelconv_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.modelconv_ref }}
           persist-credentials: false
 
       - name: Download coverage artifacts
