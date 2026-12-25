@@ -358,7 +358,8 @@ def docker_build(
         compiler = Path("docker/extra_packages") / f"a3000conv-{version}"
         if not compiler.is_file():
             raise FileNotFoundError(
-                f"RVC2NG requires a local build. Place the compiler at {compiler} "
+                "Luxonis users with image access can run 'docker login ghcr.io'. "
+                f"To build locally, place the compiler at {compiler} "
                 "and run from the ModelConverter repository root."
             )
 
@@ -626,9 +627,6 @@ def get_docker_image(
     local_image = get_local_docker_image(platform, bare_tag, version, image)
     if local_image is not None:
         return local_image
-
-    if platform == "rvc2ng":
-        return docker_build(platform, bare_tag, version, image)
 
     candidate_images = _get_candidate_docker_images(
         platform, bare_tag, version, image

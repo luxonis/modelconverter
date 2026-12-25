@@ -10,7 +10,7 @@
 # to "everything" keeps a new shared file from silently skipping the tests.
 set -euo pipefail
 
-ALL="rvc2,rvc3,rvc4,hailo"
+ALL="rvc2,rvc2ng,rvc3,rvc4,hailo"
 SELECTED=""
 
 select_platforms() {
@@ -46,6 +46,9 @@ while IFS= read -r file; do
     # `RVC3Exporter` subclasses `RVC2Exporter`, and `RVC3Inferer` is an alias of
     # `RVC2Inferer`, so a change to the RVC2 code can break RVC3.
     modelconverter/platforms/rvc2/*) select_platforms rvc2 rvc3 ;;
+    modelconverter/platforms/rvc2ng/* | docker/rvc2ng/* | tests/conversion/test_rvc2ng_*.py)
+      select_platforms rvc2ng
+      ;;
     modelconverter/platforms/rvc3/*) select_platforms rvc3 ;;
     modelconverter/platforms/rvc4/*) select_platforms rvc4 ;;
     modelconverter/platforms/hailo/*) select_platforms hailo ;;

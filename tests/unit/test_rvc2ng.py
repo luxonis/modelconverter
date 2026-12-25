@@ -51,27 +51,48 @@ def _binary(commands: bytes) -> bytes:
     )
 
 
-def test_local_image_only(monkeypatch: pytest.MonkeyPatch):
+@pytest.fixture
+def docker_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    client = Mock()
+    client.images.list.return_value = []
     monkeypatch.setattr(docker_utils, "check_docker", lambda: None)
     monkeypatch.setattr(
-        docker_utils, "get_local_docker_image", lambda *args: None
+        docker_utils, "get_docker_client_from_active_context", lambda: client
     )
-    monkeypatch.setattr(
-        docker_utils, "pull_image", lambda *args: pytest.fail("Registry pull")
+    return client
+
+
+def test_pull_internal_image(docker_client: Mock):
+    docker_client.api.pull.return_value = []
+
+    image = docker_utils.get_docker_image("rvc2ng", "latest", "2.3.0.1")
+
+    assert image == "ghcr.io/luxonis/modelconverter-rvc2ng:2.3.0.1-latest"
+    docker_client.api.pull.assert_called_once_with(
+        "ghcr.io/luxonis/modelconverter-rvc2ng",
+        tag="2.3.0.1-latest",
+        stream=True,
     )
+
+
+def test_local_build_without_registry_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, docker_client: Mock
+):
+    monkeypatch.chdir(tmp_path)
+    docker_client.api.pull.return_value = [b'{"error": "denied"}']
+
     with pytest.raises(FileNotFoundError, match="a3000conv"):
         docker_utils.get_docker_image("rvc2ng", "latest", "2.3.0.1")
+    docker_client.api.pull.assert_called_once()
 
 
-def test_reuse_local_image(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(docker_utils, "check_docker", lambda: None)
-    image = "luxonis/modelconverter-rvc2ng:2.3.0.1-latest"
-    monkeypatch.setattr(
-        docker_utils, "get_local_docker_image", lambda *args: image
-    )
+def test_reuse_local_image(docker_client: Mock):
+    image = "ghcr.io/luxonis/modelconverter-rvc2ng:2.3.0.1-latest"
+    docker_client.images.list.return_value = [Mock(tags=[image])]
     assert (
         docker_utils.get_docker_image("rvc2ng", "latest", "2.3.0.1") == image
     )
+    docker_client.api.pull.assert_not_called()
 
 
 def test_binary_format(tmp_path: Path):

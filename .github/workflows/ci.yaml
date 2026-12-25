@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "Platforms to test, comma-separated (rvc2, rvc3, rvc4, hailo). Empty tests all."
+        description: "Platforms to test, comma-separated (rvc2, rvc2ng, rvc3, rvc4, hailo). Empty tests all."
         required: false
         type: string
         default: ""
@@ -28,7 +28,7 @@ on:
   workflow_call:
     inputs:
       platforms:
-        description: "Platforms to test, comma-separated (rvc2, rvc3, rvc4, hailo). Empty tests all."
+        description: "Platforms to test, comma-separated (rvc2, rvc2ng, rvc3, rvc4, hailo). Empty tests all."
         required: false
         type: string
         default: ""
@@ -283,6 +283,7 @@ jobs:
         id: resolve
         env:
           PLATFORMS: ${{ inputs.platforms }}
+          RVC2NG_ENABLED: ${{ vars.RVC2NG_ENABLED }}
           TOOL_VERSIONS: ${{ inputs.tool_versions }}
           # Empty unless this is a pull request against this repository. A
           # `workflow_call` carries the *caller's* pull request context, whose
@@ -362,23 +363,7 @@ jobs:
           export_environment_variables: true
 
       - name: Prepare build dependencies
-        env:
-          GS_BUILD_ARTIFACTS: gs://luxonis-test-bucket/modelconverter/build-artifacts
-        run: |
-          mkdir -p docker/extra_packages
-          if [ "${PACKAGE}" = "rvc4" ]; then
-              gcloud storage cp \
-                "${GS_BUILD_ARTIFACTS}/snpe-${VERSION}.zip" \
-                "docker/extra_packages/snpe-${VERSION}.zip"
-          elif [ "${PACKAGE}" = "rvc2" ] || [ "${PACKAGE}" = "rvc3" ]; then
-              gcloud storage cp \
-                "${GS_BUILD_ARTIFACTS}/openvino-${VERSION}.tar.gz" \
-                "docker/extra_packages/openvino-${VERSION}.tar.gz"
-          elif [ "${PACKAGE}" = "hailo" ]; then
-              gcloud storage cp \
-                "${GS_BUILD_ARTIFACTS}/hailo-${VERSION}.tar.gz" .
-              docker load -i "hailo-${VERSION}.tar.gz"
-          fi
+        run: .github/scripts/prepare-build-deps.sh
 
       - name: Run integration tests
         env:

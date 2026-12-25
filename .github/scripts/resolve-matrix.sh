@@ -33,4 +33,12 @@ if [ "$(jq length <<<"${FILTERED}")" -eq 0 ]; then
   exit 1
 fi
 
+if [[ "${RVC2NG_ENABLED:-}" != true ]]; then
+  ENABLED=$(jq -c 'map(select(.package != "rvc2ng"))' <<<"$FILTERED")
+  if [[ "$ENABLED" != "$FILTERED" ]]; then
+    echo "::notice::Skipping RVC2NG. RVC2NG_ENABLED is unset or false." >&2
+  fi
+  FILTERED="$ENABLED"
+fi
+
 echo "${FILTERED}"

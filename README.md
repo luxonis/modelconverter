@@ -158,7 +158,9 @@ If you prefer not to share your models with the cloud, you can run the conversio
 ### Official Docker Images
 
 We provide official Docker images for `RVC2`, `RVC3` and `RVC4` platforms.
-Build the RVC2NG and Hailo images locally as described in the [Build Instructions](#build-instructions) section.
+For RVC2NG and Hailo, users with internal package access can run `docker login ghcr.io` once.
+ModelConverter pulls the image automatically on first use when available.
+Otherwise, follow the [local build instructions](#build-instructions).
 
 The following images are available on [Luxonis GitHub Container Registry](https://github.com/orgs/luxonis/packages?tab=packages&q=modelconverter):
 

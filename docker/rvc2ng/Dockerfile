@@ -15,12 +15,17 @@ RUN pip install --no-cache-dir -r requirements-rvc2ng.txt
 
 ARG DEV=false
 COPY requirements-dev.txt .
-RUN if [ "$DEV" = "true" ]; then pip install --no-cache-dir -r requirements-dev.txt; fi
+RUN if [ "$DEV" = "true" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends git && \
+        rm -rf /var/lib/apt/lists/* && \
+        pip install --no-cache-dir -r requirements-dev.txt; \
+    fi
 
 ARG VERSION=2.3.0.1
 COPY --chmod=755 docker/extra_packages/a3000conv-${VERSION} /usr/local/bin/a3000conv
 RUN echo "85608d4612d81b624446fe0bdc02ec42dd6f0fd1a7c0bb7180ab7ac9195f22c2  /usr/local/bin/a3000conv" | sha256sum -c -
 
+COPY docker/rvc2ng/notices/ /usr/share/doc/a3000conv/
 COPY modelconverter /app/modelconverter/
 COPY pyproject.toml .
 RUN pip install -e . --no-deps --no-cache-dir

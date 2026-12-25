@@ -12,6 +12,12 @@
     "os": "ubuntu-latest"
   },
   {
+    "package": "rvc2ng",
+    "version": "2.3.0.1",
+    "default": "2.3.0.1",
+    "os": "ubuntu-latest"
+  },
+  {
     "package": "rvc3",
     "version": "2022.3.0",
     "default": "2022.3.0",
