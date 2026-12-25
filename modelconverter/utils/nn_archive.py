@@ -519,13 +519,9 @@ def _archive_precision(
 ) -> DataType:
     """Derive the precision of a converted model from its platform config."""
     # TODO: This might be more complicated for Hailo
-    if platform is Platform.RVC2NG:
-        return DataType.FLOAT16
     if platform is Platform.HAILO:
         return DataType.INT8
     quantization_mode = getattr(platform_cfg, "quantization_mode", None)
-    # RVC2 does not quantize, and RVC3 and RVC4 keep floats when calibration
-    # is off.
     if platform is Platform.RVC2 or platform_cfg.disable_calibration:
         if quantization_mode in {None, QuantizationMode.CUSTOM}:
             fp16 = _compress_to_fp16(platform_cfg)

@@ -39,6 +39,10 @@ _ERROR_LIMIT = 0.05
 _PLATFORM_OPTS: dict[str, tuple[str, ...]] = {
     "hailo": HAILO_NO_COMPILE_OPTS,
 }
+_CALIBRATION_OPTS = {
+    **_PLATFORM_OPTS,
+    "rvc2ng": ("rvc2ng.quantization_mode", "INT8_STANDARD"),
+}
 
 
 @pytest.fixture(scope="module")
@@ -138,7 +142,7 @@ def test_toy_precision(
 
 
 @pytest.mark.parametrize(
-    "platform_name", platform_params(("rvc3", "rvc4", "hailo"))
+    "platform_name", platform_params(("rvc2ng", "rvc3", "rvc4", "hailo"))
 )
 def test_externalized_calibration_matches_embedded_model(
     platform_name: str,
@@ -151,7 +155,7 @@ def test_externalized_calibration_matches_embedded_model(
     platform = Platform(platform_name)
     options = (
         *platform_options(platform),
-        *_PLATFORM_OPTS.get(platform_name, ()),
+        *_CALIBRATION_OPTS.get(platform_name, ()),
     )
     embedded_name = f"_toy-prec-{platform_name}-embedded"
     externalized_name = f"_toy-prec-{platform_name}-externalized"
@@ -207,7 +211,7 @@ def test_externalized_calibration_matches_embedded_model(
         externalized_input, calibration, inference_image
     )
     assert layout == "HWC"
-    if platform in {Platform.RVC3, Platform.HAILO}:
+    if platform in {Platform.RVC2NG, Platform.RVC3, Platform.HAILO}:
         model_array = model_array.transpose(2, 0, 1)
     model_input = tmp_path / "model-domain.npy"
     np.save(model_input, model_array)

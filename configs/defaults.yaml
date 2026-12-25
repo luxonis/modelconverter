@@ -228,6 +228,12 @@ stages:
       # If the original model has FP32 weights or biases, they are compressed to FP16. All intermediate data is kept in original precision.
       compress_to_fp16: true
 
+    # --- RVC2NG-Specific Arguments ---
+    rvc2ng:
+      # INT8_STANDARD uses the input calibration data.
+      quantization_mode: FP16_STANDARD
+      exclude_layers: []
+
     # --- RVC4-Specific Arguments ---
     rvc4:
       # List of additional arguments to pass to SNPE onnx-to-dlc.

@@ -3,19 +3,36 @@
 import re
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
 import onnx
 from luxonis_ml.typing import Params
 from onnx import TensorProto, helper
 from typing_extensions import override
 
-from modelconverter.platforms.base_exporter import Exporter
+from modelconverter.platforms.base_exporter import CalibrationEntry, Exporter
+from modelconverter.platforms.rvc2ng.graph import (
+    CALIBRATION_SPLIT,
+    fold_reverse_slices,
+    pack_inputs,
+    restore_inputs,
+)
 from modelconverter.utils import (
     ModelconverterException,
     onnx_attach_normalization_to_inputs,
 )
 from modelconverter.utils.config import InputConfig
 from modelconverter.utils.onnx_tools import insert_before_consumers
-from modelconverter.utils.types import InputFileType, Platform, is_rvc2ng_model
+from modelconverter.utils.preprocessing import (
+    read_user_calibration_tensor,
+    reorder_layout,
+)
+from modelconverter.utils.types import (
+    DataType,
+    InputFileType,
+    Platform,
+    is_rvc2ng_model,
+)
 
 
 def _prepare_graph(
@@ -55,7 +72,7 @@ def _reduce_before_sigmoid(graph: onnx.GraphProto) -> None:
 
 
 class RVC2NGExporter(Exporter):
-    """Compile a fixed-shape ONNX model for RVC2NG in FP16.
+    """Compile a fixed-shape ONNX model for RVC2NG in FP16 or INT8.
 
     Call ``run()`` to produce the native ``.bin`` used by both the
     emulator and the device.
@@ -68,27 +85,98 @@ class RVC2NGExporter(Exporter):
         """Return the version reported by the compiler during export."""
         return {"compiler_version": self._compiler_version}
 
+    def _calibration_tensor(
+        self, entry: CalibrationEntry, dtype: DataType
+    ) -> npt.NDArray[np.generic]:
+        path, inp, calib = entry
+        assert inp.shape is not None
+        assert inp.layout is not None
+        if calib.is_user_tensor(path):
+            sample = read_user_calibration_tensor(
+                path, raw_shape=inp.shape, data_type=dtype, input_name=inp.name
+            )
+        else:
+            sample, layout = self.read_calibration_file(inp, calib, path)
+            sample = reorder_layout(sample, layout, inp.layout)
+            sample = sample.astype(dtype.as_numpy_dtype(), copy=False)
+        if (
+            sample.shape != tuple(inp.shape)
+            or sample.dtype != dtype.as_numpy_dtype()
+        ):
+            raise ModelconverterException(
+                f"Calibration sample {path} has {sample.dtype} {sample.shape}, "
+                f"expected {dtype.value} {inp.shape} for '{inp.name}'."
+            )
+        return sample
+
+    def _quantize(self, imported: Path, model: onnx.ModelProto) -> Path:
+        """Give the SDK one file per sample, then export the original inputs."""
+        tensors = list(model.graph.input)
+        dtype = DataType.from_onnx_dtype(tensors[0].type.tensor_type.elem_type)
+        layers = list(self.config.rvc2ng.exclude_layers)
+        source = imported
+        if len(tensors) > 1:
+            pack_inputs(model.graph, list(self._inputs))
+            layers.append(CALIBRATION_SPLIT)
+            source = self.intermediate_outputs_dir / "packed" / imported.name
+            source.parent.mkdir()
+            onnx.save(model, source)
+
+        dataset = self.intermediate_outputs_dir / "calibration"
+        dataset.mkdir()
+        for index, entries in enumerate(self._calibration_samples()):
+            arrays = [
+                self._calibration_tensor(entry, dtype) for entry in entries
+            ]
+            sample = (
+                np.concatenate(arrays, axis=-1)
+                if len(arrays) > 1
+                else arrays[0]
+            )
+            np.save(dataset / f"{index}.npy", sample)
+
+        args = [
+            "a3000conv",
+            "--opmode",
+            "quantize",
+            "--model-input",
+            str(source),
+            "--dataset",
+            str(dataset),
+            "--datareader_type",
+            "npy",
+        ]
+        if layers:
+            args.extend(["--cust-quantize-layers", " ".join(layers)])
+        self._subprocess_run(args, "quantize")
+        quantized = imported.with_suffix(".int8.onnx")
+        if len(tensors) > 1:
+            model = onnx.load(source.with_suffix(".int8.onnx"))
+            restore_inputs(model.graph, tensors)
+            onnx.checker.check_model(model)
+            onnx.save(model, quantized)
+        return quantized
+
     @override
     def export(self) -> Path:
         """Prepare the ONNX graph and compile it with ``a3000conv``.
 
-        Image inputs accept uint8 pixels. The graph handles the cast and
-        configured normalization. Raw tensor inputs skip the image cast.
+        By default, the graph accepts uint8 images and applies normalization.
+        INT8 calibration tensors must match the prepared input's shape and
+        dtype. The compiler leaves excluded layers in floating point.
 
         Returns:
             Path to the compiled binary in the intermediate directory.
 
         Raises:
             ModelconverterException: If the input is not ONNX, an input
-                shape is unresolved, or calibration is enabled.
+                shape is unresolved, or INT8 inputs differ in shape or dtype.
 
         """
         if self._input_file_type != InputFileType.ONNX:
             raise ModelconverterException(
                 "RVC2NG conversion requires an ONNX model."
             )
-        if not self._disable_calibration:
-            raise ModelconverterException("RVC2NG supports FP16 export only.")
         self._validate_requested_preprocessing()
         shapes: list[str] = []
         for inp in self._inputs.values():
@@ -125,6 +213,11 @@ class RVC2NGExporter(Exporter):
             *shapes,
         ]
         self._subprocess_run(args, "import")
+        model = onnx.load(imported)
+        if fold_reverse_slices(model.graph):
+            onnx.save(model, imported)
+        if not self._disable_calibration:
+            imported = self._quantize(imported, model)
         result = self._subprocess_run(
             [
                 "a3000conv",
@@ -137,7 +230,7 @@ class RVC2NGExporter(Exporter):
             ],
             "export",
         )
-        binary = work / "exported" / f"{self.model_name}.bin"
+        binary = work / "exported" / imported.with_suffix(".bin").name
         if not is_rvc2ng_model(binary):
             raise ModelconverterException(f"Invalid RVC2NG export: {binary}")
         version = re.search(r"a3000conv : v(\S+)", result.stdout.decode())

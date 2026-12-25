@@ -12,9 +12,10 @@ per-platform exporters subclass.
 import json
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Literal, NamedTuple, TypeVar
 
 import cv2
 import numpy as np
@@ -107,6 +108,14 @@ def _channels_last(
     if channels_first and arr.ndim == 3:
         return arr.transpose(1, 2, 0)
     return arr
+
+
+class CalibrationEntry(NamedTuple):
+    """One calibration file of one input."""
+
+    path: Path
+    inp: InputConfig
+    calib: ImageCalibrationConfig
 
 
 class Exporter(ABC):
@@ -224,7 +233,9 @@ class Exporter(ABC):
             self.platform
         ).disable_calibration
 
-        if self.platform in {Platform.RVC2, Platform.RVC2NG}:
+        if self.platform == Platform.RVC2 or (
+            self.platform == Platform.RVC2NG and self._disable_calibration
+        ):
             return
         if self._disable_calibration:
             logger.warning("Calibration has been disabled.")
@@ -425,6 +436,26 @@ class Exporter(ABC):
             )
             imgs = imgs[:max_images]
         return imgs
+
+    def _calibration_samples(self) -> Iterator[tuple[CalibrationEntry, ...]]:
+        """Pair inputs by sorted filename position after each sample limit."""
+        entries: list[list[CalibrationEntry]] = []
+        for inp in self._inputs.values():
+            calib = inp.calibration
+            assert isinstance(calib, ImageCalibrationConfig)
+            if inp.shape is None:
+                exit_with(
+                    ValueError(f"Input `{inp.name}` has no shape specified.")
+                )
+            paths = self._read_img_dir(calib.path, calib.max_images)
+            entries.append(
+                [CalibrationEntry(path, inp, calib) for path in paths]
+            )
+        if len({len(files) for files in entries}) > 1:
+            raise ModelconverterException(
+                "Calibration requires the same number of samples for each input."
+            )
+        return zip(*entries, strict=True)
 
     def _prepare_random_calibration_data(self) -> None:
         for name, inp in self._inputs.items():

@@ -225,6 +225,15 @@ modelconverter convert rvc2ng --path model.onnx
 RVC2NG accepts fixed-shape ONNX models and ONNX NNArchives. It produces an FP16 NNArchive by default.
 Use `--to native` for the standalone `.bin` used by both the emulator and the device.
 
+For INT8 conversion, use representative calibration images. For stereo models, set `calibration.path` on each input.
+As on RVC4, files are paired by sorted filename position. Use the same ordering and sample count in each directory.
+RVC2NG requires matching input shapes and data types for INT8.
+To keep selected layers in floating point, set `rvc2ng.exclude_layers` to a list of node names from the imported ONNX graph.
+
+```bash
+modelconverter convert rvc2ng --path model.onnx rvc2ng.quantization_mode INT8_STANDARD calibration.path ./images
+```
+
 ##### RVC3
 
 Only the version `2022.3.0` of `OpenVino` is supported for `RVC3`. Follow the same instructions as for `RVC2` to use the correct archive.

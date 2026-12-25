@@ -13,22 +13,20 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Final, NamedTuple, NoReturn
+from typing import Any, Final, NoReturn
 
 from loguru import logger
 from luxonis_ml.typing import Params, ParamValue
 from typing_extensions import override
 
-from modelconverter.platforms.base_exporter import Exporter
+from modelconverter.platforms.base_exporter import CalibrationEntry, Exporter
 from modelconverter.utils import (
     ModelconverterException,
     PreprocessingEmbeddingError,
-    exit_with,
     onnx_attach_normalization_to_inputs,
 )
 from modelconverter.utils.config import (
     Encodings,
-    ImageCalibrationConfig,
     InputConfig,
     QuantizationOverrides,
     SingleStageConfig,
@@ -63,14 +61,6 @@ _SNPE_LAYOUTS: Final = frozenset(
         "NONTRIVIAL",
     }
 )
-
-
-class _CalibrationEntry(NamedTuple):
-    """One calibration file of one input."""
-
-    path: Path
-    inp: InputConfig
-    calib: ImageCalibrationConfig
 
 
 class RVC4Exporter(Exporter):
@@ -328,14 +318,14 @@ class RVC4Exporter(Exporter):
             Path to the written input list.
 
         """
-        entries = self._calibration_entries()
+        samples = self._calibration_samples()
         if self._raw_img_dir.exists():  # pragma: no cover
             logger.warning("Removing existing raw_images directory.")
             shutil.rmtree(self._raw_img_dir)
         self._raw_img_dir.mkdir(exist_ok=True)
         i = 0
         with self._input_list_path.open("w") as f:
-            for sample_idx, sample in enumerate(zip(*entries, strict=True)):
+            for sample_idx, sample in enumerate(samples):
                 parts = []
                 for entry in sample:
                     i += 1
@@ -347,34 +337,7 @@ class RVC4Exporter(Exporter):
                 f.write(line + "\n")
         return self._input_list_path
 
-    def _calibration_entries(self) -> list[list[_CalibrationEntry]]:
-        """List the calibration files of each input.
-
-        Terminates the process if an input has no shape or a dynamic
-        one.
-
-        Returns:
-            One list per input, with an entry for each calibration file.
-        """
-        entries = []
-        for name, inp in self._inputs.items():
-            calib = inp.calibration
-            assert isinstance(calib, ImageCalibrationConfig)
-            if inp.shape is None:
-                exit_with(
-                    ValueError(f"Input `{name}` has no shape specified.")
-                )
-            entries.append(
-                [
-                    _CalibrationEntry(path=path, inp=inp, calib=calib)
-                    for path in self._read_img_dir(
-                        calib.path, calib.max_images
-                    )
-                ]
-            )
-        return entries
-
-    def _write_raw_sample(self, entry: _CalibrationEntry, index: int) -> Path:
+    def _write_raw_sample(self, entry: CalibrationEntry, index: int) -> Path:
         """Write one calibration sample as a raw file for SNPE.
 
         A ``.raw`` file of the user is used as it is.

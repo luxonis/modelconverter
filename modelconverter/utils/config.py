@@ -4,8 +4,8 @@ A conversion is described by a YAML file (see ``configs/defaults.yaml``)
 that is parsed into the pydantic models defined here. The top-level
 `Config` holds one `SingleStageConfig` per stage, each describing the
 input model, its inputs and outputs, the calibration data and the
-platform-specific options (`HailoConfig`, `RVC2Config`, `RVC3Config` and
-`RVC4Config`).
+platform-specific options (`HailoConfig`, `RVC2Config`, `RVC2NGConfig`,
+`RVC3Config` and `RVC4Config`).
 
 Values that the user did not provide are filled in from the metadata of
 the input model itself, so that the exporter running inside the
@@ -650,9 +650,33 @@ class PlatformConfig(BaseModelExtraForbid):
 
 
 class RVC2NGConfig(PlatformConfig):
-    """Native FP16 export needs no calibration."""
+    """Compile in FP16 by default or calibrate for INT8.
 
-    disable_calibration: bool = True
+    Attributes:
+        quantization_mode: ``FP16_STANDARD`` skips calibration.
+            ``INT8_STANDARD`` uses the input's calibration data.
+        exclude_layers: Node names in the imported ONNX graph to keep
+            in floating point during INT8 quantization.
+    """
+
+    quantization_mode: QuantizationMode = QuantizationMode.FP16_STD
+    exclude_layers: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_precision(self) -> Self:
+        if self.quantization_mode == QuantizationMode.FP16_STD:
+            self.disable_calibration = True
+            if self.exclude_layers:
+                raise ValueError(
+                    "RVC2NG exclude_layers requires INT8_STANDARD."
+                )
+        elif self.quantization_mode != QuantizationMode.INT8_STD:
+            raise ValueError(
+                "RVC2NG supports FP16_STANDARD and INT8_STANDARD."
+            )
+        elif self.disable_calibration:
+            raise ValueError("RVC2NG INT8_STANDARD requires calibration.")
+        return self
 
 
 class HailoConfig(PlatformConfig):
@@ -1223,7 +1247,7 @@ class SingleStageConfig(BaseModelExtraForbid):
         if disable_calibration is None:
             return data
 
-        for platform in ["hailo", "rvc2", "rvc3", "rvc4"]:
+        for platform in ["hailo", "rvc2", "rvc2ng", "rvc3", "rvc4"]:
             platform_data = _as_dict(data.setdefault(platform, {}), platform)
             platform_data["disable_calibration"] = disable_calibration
         return data
