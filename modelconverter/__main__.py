@@ -110,7 +110,9 @@ from modelconverter.utils.telemetry import (
     resolve_tool_version,
     runtime_failure_reason_from_exception,
 )
-from modelconverter.utils.types import Platform
+from modelconverter.utils.types import Platform, is_rvc2ng_model
+
+CLIPlatform = Annotated[Platform, Parameter(name_transform=str.lower)]
 
 app = App(
     name="Modelconverter",
@@ -169,6 +171,10 @@ def _inline_model_path(
     if path is None:
         return None, overrides
     model = Path(path)
+    if is_rvc2ng_model(model):
+        raise ValueError(
+            "This is a compiled RVC2NG model. Convert the source ONNX instead."
+        )
     if model.suffix in {".xml", ".bin"} and platform not in {
         Platform.RVC2,
         Platform.RVC3,
@@ -558,7 +564,7 @@ def _convert(
 
 @app.command(group=docker_commands)
 def convert(
-    platform: Platform,
+    platform: CLIPlatform,
     /,
     *opts: str,
     path: str | None = None,
@@ -647,7 +653,7 @@ def convert(
 
 @app.command(group=docker_commands)
 def infer(
-    platform: Platform,
+    platform: CLIPlatform,
     /,
     *opts: str,
     model_path: str,
@@ -657,13 +663,18 @@ def infer(
     path: str | None = None,
     stage: str | None = None,
 ) -> None:
-    """Run inference on the specified platform.
+    """Run a converted model locally and save each output as a ``.npy`` file.
+
+    RVC2, RVC2NG and RVC4 run inside their Docker images without a
+    connected device.
 
     Args:
-        platform: The platform to run the inference on.
+        platform: The platform the model was converted for.
         opts: A list of optional CLI overrides for the configuration
             file.
-        model_path: A URL or a path to the model file.
+        model_path: Path or URL to the converted model. Use the OpenVINO
+            ``.xml`` with its ``.bin`` weights for RVC2, the native ``.bin`` for
+            RVC2NG, or the ``.dlc`` for RVC4.
         input_path: Path to the directory with data for inference.
             The directory must contain one subdirectory per input, named
             the same as the input. The files may be images, ``.npy``
@@ -692,7 +703,7 @@ def infer(
 
 @app.command(group=docker_commands)
 def shell(
-    platform: Platform,
+    platform: CLIPlatform,
     /,
     *,
     command: Annotated[str | None, Parameter(name=["-c", "--command"])] = None,
@@ -715,7 +726,7 @@ def shell(
 
 @app.meta.command(group=device_commands)
 def benchmark(
-    platform: Platform,
+    platform: CLIPlatform,
     /,
     *,
     model_path: str,

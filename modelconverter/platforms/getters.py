@@ -1,13 +1,9 @@
 """Factories for the platform-specific conversion components.
 
-Every conversion platform (RVC2, RVC3, RVC4 and Hailo) provides its own
-exporter and inferer; the benchmark is missing for Hailo, and the
-analyzer and the visualizer are provided by RVC4 only. The getters in
-this module map a `Platform` to the matching implementation and import
-it lazily, so that only the dependencies of the selected component
-need to be available. The exporter and inferer dependencies live in
-the platform's Docker image; the host-run benchmark, analyzer and
-visualizer take theirs from the host environment.
+Each platform provides an exporter and inferer. Benchmarking is available
+on RVC2, RVC3 and RVC4. Only RVC4 supports analysis and visualization.
+Factories import each component lazily so other platforms can run without
+its dependencies.
 """
 
 from pathlib import Path
@@ -42,6 +38,11 @@ def get_exporter(
 
         return RVC2Exporter(config, output_dir)
 
+    if platform is Platform.RVC2NG:
+        from modelconverter.platforms.rvc2ng.exporter import RVC2NGExporter
+
+        return RVC2NGExporter(config, output_dir)
+
     if platform is Platform.RVC3:
         from modelconverter.platforms.rvc3.exporter import RVC3Exporter
 
@@ -69,7 +70,10 @@ def get_inferer(
 ) -> Inferer:
     """Create the `Inferer` implementation for the given platform.
 
-    The inferer is constructed using its ``from_config`` constructor.
+    Call ``infer(inputs)`` for one set of files or ``run()`` to process
+    the source directory. RVC2 uses OpenVINO on the CPU, RVC2NG uses
+    the compiler emulator and RVC4 uses local SNPE. None of these
+    requires a connected device.
 
     Args:
         platform: Platform the model was converted for.
@@ -86,6 +90,11 @@ def get_inferer(
         from modelconverter.platforms.rvc2.inferer import RVC2Inferer
 
         return RVC2Inferer.from_config(model_path, src, dest, config)
+
+    if platform is Platform.RVC2NG:
+        from modelconverter.platforms.rvc2ng.inferer import RVC2NGInferer
+
+        return RVC2NGInferer.from_config(model_path, src, dest, config)
 
     if platform is Platform.RVC3:
         from modelconverter.platforms.rvc3.inferer import RVC3Inferer
@@ -116,7 +125,7 @@ def get_benchmark(platform: Platform, model_path: str) -> Benchmark:
         Benchmark for the given platform.
 
     Raises:
-        NotImplementedError: If ``platform`` is ``Platform.HAILO``.
+        NotImplementedError: If the platform has no benchmark.
 
     """
     if platform is Platform.RVC2:
@@ -133,6 +142,9 @@ def get_benchmark(platform: Platform, model_path: str) -> Benchmark:
         from modelconverter.platforms.rvc4.benchmark import RVC4Benchmark
 
         return RVC4Benchmark(model_path)
+
+    if platform is Platform.RVC2NG:
+        raise NotImplementedError("RVC2NG benchmarking is not supported.")
 
     if platform is Platform.HAILO:  # pragma: no branch
         raise NotImplementedError("Hailo Benchmark is not implemented yet.")

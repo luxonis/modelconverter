@@ -11,6 +11,7 @@ import numpy.typing as npt
 
 _MODEL_GLOB = {
     "rvc2": "*.xml",
+    "rvc2ng": "*.bin",
     "rvc3": "*.xml",
     "rvc4": "*.dlc",
     "hailo": "*.har",

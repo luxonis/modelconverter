@@ -1,8 +1,7 @@
 """Docker plumbing behind the ``modelconverter`` commands.
 
-Conversions do not run on the host but inside a per-platform image
-(``rvc2``, ``rvc3``, ``rvc4`` or ``hailo``), which carries the vendor
-conversion tools. This module finds such an image locally, pulls it or
+Each platform runs in its own image with the vendor conversion tools.
+This module finds such an image locally, pulls it or
 builds it, describes the conversion container -- its mounts,
 environment and resource limits -- as a Docker Compose configuration,
 and runs the requested command inside it.
@@ -43,6 +42,7 @@ from modelconverter.utils.constants import (
 from modelconverter.utils.input_staging import claim_cache
 from modelconverter.utils.telemetry import telemetry_environment
 from modelconverter.utils.tool_versions import (
+    PlatformName,
     get_default_tool_version,
 )
 
@@ -322,7 +322,7 @@ def docker_bin() -> str:
 
 # NOTE: docker SDK is not used here because it's too slow
 def docker_build(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     bare_tag: str,
     version: str | None = None,
     image: str | None = None,
@@ -345,6 +345,7 @@ def docker_build(
         The name of the built image, including its tag.
 
     Raises:
+        FileNotFoundError: If the local RVC2NG compiler is missing.
         RuntimeError: If the ``docker build`` invocation fails.
 
     """
@@ -352,6 +353,14 @@ def docker_build(
 
     if version is None:
         version = get_default_tool_version(platform)
+
+    if platform == "rvc2ng":
+        compiler = Path("docker/extra_packages") / f"a3000conv-{version}"
+        if not compiler.is_file():
+            raise FileNotFoundError(
+                f"RVC2NG requires a local build. Place the compiler at {compiler} "
+                "and run from the ModelConverter repository root."
+            )
 
     tag_version = rvc4_tag_version(version) if platform == "rvc4" else version
     if platform == "rvc4" and bare_tag != "dev":
@@ -389,9 +398,7 @@ def docker_build(
     return image
 
 
-def prepare_build_environment(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"], version: str
-) -> Path:
+def prepare_build_environment(platform: PlatformName, version: str) -> Path:
     """Prepare a directory the platform's image can be built from.
 
     Downloads and extracts the modelconverter sources of the running
@@ -588,7 +595,7 @@ def pull_image(client: docker.DockerClient, image: str) -> str:
 
 
 def get_docker_image(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     bare_tag: str,
     version: str,
     image: str | None = None,
@@ -618,6 +625,9 @@ def get_docker_image(
     if local_image is not None:
         return local_image
 
+    if platform == "rvc2ng":
+        return docker_build(platform, bare_tag, version, image)
+
     candidate_images = _get_candidate_docker_images(
         platform, bare_tag, version, image
     )
@@ -627,7 +637,7 @@ def get_docker_image(
 
 
 def _get_candidate_docker_images(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     bare_tag: str,
     version: str,
     image: str | None = None,
@@ -654,7 +664,7 @@ def _get_candidate_docker_images(
 
 
 def get_local_docker_image(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     bare_tag: str,
     version: str,
     image: str | None = None,
@@ -699,7 +709,7 @@ def get_local_docker_image(
 
 
 def _get_or_build_docker_image(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     bare_tag: str,
     version: str,
     candidate_images: list[str],
@@ -722,7 +732,7 @@ def _get_or_build_docker_image(
 
 
 def docker_exec(
-    platform: Literal["rvc2", "rvc3", "rvc4", "hailo"],
+    platform: PlatformName,
     *args: str,
     bare_tag: str,
     use_gpu: bool,

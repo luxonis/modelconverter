@@ -28,7 +28,7 @@ settings.register_profile(
 settings.load_profile("modelconverter")
 
 
-_PLATFORM_MARKERS = frozenset({"rvc2", "rvc3", "rvc4", "hailo"})
+_PLATFORM_MARKERS = frozenset({"rvc2", "rvc2ng", "rvc3", "rvc4", "hailo"})
 
 
 def pytest_collection_modifyitems(

@@ -40,9 +40,10 @@ from modelconverter.utils.environ import environ
 from modelconverter.utils.filesystem_utils import get_protocol
 from modelconverter.utils.general import dir_stats, human_size, parse_size
 from modelconverter.utils.onnx_compatibility import get_external_data_paths
+from modelconverter.utils.types import Platform, is_rvc2ng_model
 
 # Platform names are positional tokens that must not be mistaken for paths.
-_PLATFORM_NAMES = {"rvc2", "rvc3", "rvc4", "hailo"}
+_PLATFORM_NAMES = {p.value for p in Platform}
 
 # Extensions that clearly denote a file input.
 _KNOWN_EXTS = {
@@ -409,7 +410,7 @@ def _stage_value(value: str, inputs_dir: Path) -> str | None:
         dest = _stage_config(src, inputs_dir)
     # An OpenVINO IR is a `.xml`/`.bin` pair; whichever half was named, the
     # container needs both.
-    elif suffix in {".xml", ".bin"}:
+    elif suffix in {".xml", ".bin"} and not is_rvc2ng_model(src):
         dest = _stage_ir_pair(src, inputs_dir)
     # ONNX models may store their tensors in companion files. Preserve the
     # relative external-data locations expected by the model.

@@ -47,6 +47,20 @@ def _external_onnx(path: Path) -> Path:
     return external_data
 
 
+def test_rvc2ng_stages_only_binary(tmp_path: Path, cache_dir: Path):
+    model = tmp_path / "model.bin"
+    model.write_bytes(b"bhdr" + bytes(12) + b"bver")
+    model.with_suffix(".xml").write_text("unrelated")
+    (tmp_path / "buildinfo.json").write_text("{}")
+    args = input_staging.stage_inputs(
+        ["infer", "rvc2ng", "--model-path", str(model)], {"--model-path"}
+    )
+    staged = _host_staged_path(args[-1], cache_dir)
+    assert staged.read_bytes() == model.read_bytes()
+    assert not staged.with_name("buildinfo.json").exists()
+    assert not staged.with_suffix(".xml").exists()
+
+
 def test_stages_onnx_external_data(tmp_path: Path, cache_dir: Path) -> None:
     model_path = tmp_path / "models" / "model.onnx"
     model_path.parent.mkdir()

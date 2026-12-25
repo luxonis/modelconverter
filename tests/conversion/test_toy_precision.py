@@ -25,7 +25,7 @@ from tests.helpers.conversion import (
 )
 from tests.helpers.onnx_reference import ONNXReferenceInferer
 from tests.helpers.platform_options import platform_options
-from tests.helpers.platforms import platform_params
+from tests.helpers.platforms import ALL_PLATFORMS, platform_params
 from tests.helpers.precision import (
     RecordProperty,
     check_relative_error,
@@ -85,7 +85,9 @@ def _to_nchw(
     return arr
 
 
-@pytest.mark.parametrize("platform_name", platform_params())
+@pytest.mark.parametrize(
+    "platform_name", platform_params((*ALL_PLATFORMS, "rvc2ng"))
+)
 def test_toy_precision(
     platform_name: str,
     toy_conv_config: Path,

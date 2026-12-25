@@ -3,9 +3,8 @@
 `Inferer` implements the platform-independent half of the ``infer``
 command: it pairs up the files found under the source directory,
 invokes the model once per set of inputs and stores the raw outputs as
-``.npy`` files. Every platform -- RVC2, RVC3, RVC4 and Hailo --
-subclasses it inside its own Docker image and supplies only the
-runtime setup and a single inference step.
+``.npy`` files. Each platform supplies its own runtime setup and a
+single inference step inside its Docker image.
 """
 
 import shutil
@@ -110,8 +109,9 @@ class Inferer(ABC):
     ) -> Self:
         """Create an inferer from a single-stage configuration.
 
-        The shapes, data types, resize methods, encodings and layouts
-        are taken from the configured inputs and outputs.
+        The configuration supplies image preprocessing and initial
+        tensor metadata. Platform setup can replace shapes and data
+        types with those of the compiled model.
 
         Args:
             model_path: Path to the converted model, resolved relative

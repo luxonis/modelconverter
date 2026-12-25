@@ -158,7 +158,7 @@ If you prefer not to share your models with the cloud, you can run the conversio
 ### Official Docker Images
 
 We provide official Docker images for `RVC2`, `RVC3` and `RVC4` platforms.
-Images for Hailo need to be built manually, as described in the [Build Instructions](#build-instructions) section.
+Build the RVC2NG and Hailo images locally as described in the [Build Instructions](#build-instructions) section.
 
 The following images are available on [Luxonis GitHub Container Registry](https://github.com/orgs/luxonis/packages?tab=packages&q=modelconverter):
 
@@ -211,6 +211,19 @@ Requires `openvino-<version>.tar.gz` to be present in `docker/extra_packages/`.
 - Version `2021.4.0` archive can be downloaded from [here](https://storage.openvinotoolkit.org/repositories/openvino/packages/2021.4/l_openvino_toolkit_dev_ubuntu20_p_2021.4.582.tgz)
 
 You only need to rename the archive to either `openvino-2022.3.0.tar.gz` or `openvino-2021.4.0.tar.gz` and place it in the `docker/extra_packages` directory.
+
+##### RVC2NG
+
+Place the Linux x86-64 compiler at `docker/extra_packages/a3000conv-2.3.0.1`.
+Run the following command from the repository root to build the local image on first use.
+Keep the compiler and image private.
+
+```bash
+modelconverter convert rvc2ng --path model.onnx
+```
+
+RVC2NG accepts fixed-shape ONNX models and ONNX NNArchives. It produces an FP16 NNArchive by default.
+Use `--to native` for the standalone `.bin` used by both the emulator and the device.
 
 ##### RVC3
 

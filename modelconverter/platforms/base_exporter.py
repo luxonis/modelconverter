@@ -224,11 +224,12 @@ class Exporter(ABC):
             self.platform
         ).disable_calibration
 
-        if self.platform != Platform.RVC2 and self._disable_calibration:
+        if self.platform in {Platform.RVC2, Platform.RVC2NG}:
+            return
+        if self._disable_calibration:
             logger.warning("Calibration has been disabled.")
             logger.warning("The quantization step will be skipped.")
-
-        if self.platform != Platform.RVC2 and not self._disable_calibration:
+        else:
             self._prepare_random_calibration_data()
 
     @property

@@ -160,7 +160,7 @@ def onnx_attach_normalization_to_inputs(
             new_initializers,
             reverse_only=reverse_only,
         )
-        _insert_before_consumers(graph, input_name, last_output, new_nodes)
+        insert_before_consumers(graph, input_name, last_output, new_nodes)
 
     graph.initializer.extend(new_initializers)
 
@@ -398,7 +398,7 @@ def _channel_op(
     return node, helper.make_tensor(constant_name, dtype, shape, values)
 
 
-def _insert_before_consumers(
+def insert_before_consumers(
     graph: onnx.GraphProto,
     input_name: str,
     last_output: str,

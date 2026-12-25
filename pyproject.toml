@@ -49,6 +49,7 @@ dev = [
   # Lets the tests emit tiny .tflite fixtures directly (no TensorFlow needed).
   "flatbuffers~=25.12",
   "hypothesis~=6.163",
+  "lz4",
   # The type gate runs this exact release, so a new pyright cannot turn CI red
   # on its own. Raise it deliberately.
   "pyright==1.1.411",
@@ -246,6 +247,7 @@ addopts = "-ra --strict-markers --import-mode=importlib"
 markers = [
   "unit: host-side unit tests (fast, no Docker)",
   "rvc2: RVC2 conversion tests",
+  "rvc2ng: RVC2NG conversion tests",
   "rvc3: RVC3 conversion tests",
   "rvc4: RVC4 conversion tests",
   "hailo: Hailo conversion tests",

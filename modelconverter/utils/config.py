@@ -649,6 +649,12 @@ class PlatformConfig(BaseModelExtraForbid):
     disable_calibration: bool = False
 
 
+class RVC2NGConfig(PlatformConfig):
+    """Native FP16 export needs no calibration."""
+
+    disable_calibration: bool = True
+
+
 class HailoConfig(PlatformConfig):
     """Options of the Hailo conversion.
 
@@ -1036,6 +1042,7 @@ class SingleStageConfig(BaseModelExtraForbid):
             uploads.
         hailo: Options of the Hailo conversion.
         rvc2: Options of the RVC2 conversion.
+        rvc2ng: Options of the RVC2NG conversion.
         rvc3: Options of the RVC3 conversion.
         rvc4: Options of the RVC4 conversion.
 
@@ -1057,6 +1064,7 @@ class SingleStageConfig(BaseModelExtraForbid):
 
     hailo: HailoConfig = HailoConfig()
     rvc2: RVC2Config = RVC2Config()
+    rvc2ng: RVC2NGConfig = RVC2NGConfig()
     rvc3: RVC3Config = RVC3Config()
     rvc4: RVC4Config = RVC4Config()
 
@@ -1102,6 +1110,8 @@ class SingleStageConfig(BaseModelExtraForbid):
             return self.hailo
         if platform == Platform.RVC2:
             return self.rvc2
+        if platform == Platform.RVC2NG:
+            return self.rvc2ng
         if platform == Platform.RVC3:
             return self.rvc3
         if platform == Platform.RVC4:  # pragma: no branch

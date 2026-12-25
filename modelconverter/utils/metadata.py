@@ -1,15 +1,12 @@
 """Reading of input and output metadata from model files.
 
-Every conversion platform speaks a different model format, so the rest
-of modelconverter asks for shapes and data types through the single
-`get_metadata` entry point, which dispatches on the file suffix: ONNX,
-OpenVINO IR (RVC2/RVC3), SNPE DLC (RVC4), Hailo HAR and TFLite. The
-readers for the platform-specific formats rely on tooling that is only
-present inside that platform's container, so they are imported lazily.
+Use `get_metadata` to read tensor shapes and types. Readers that need
+a platform-specific runtime import it inside the corresponding function.
 """
 
 import io
 import re
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,7 +14,7 @@ from typing import TYPE_CHECKING
 import onnx
 
 from modelconverter.utils.subprocess import subprocess_run
-from modelconverter.utils.types import DataType
+from modelconverter.utils.types import DataType, is_rvc2ng_model
 
 if TYPE_CHECKING:
     import tflite
@@ -44,22 +41,22 @@ class Metadata:
 def get_metadata(model_path: Path) -> Metadata:
     """Read the metadata of a model, whatever format it is in.
 
-    The format is taken from the file suffix: ``.onnx``, ``.xml`` or
-    ``.bin`` (OpenVINO IR), ``.dlc`` or ``.csv`` (SNPE), ``.hef`` or
-    ``.har`` (Hailo), and ``.tflite``.
+    The file suffix identifies the format except for ``.bin`` files.
+    Their header distinguishes RVC2NG models from OpenVINO IR weights.
 
     Args:
         model_path: Path to the model file. For an IR model either the
             ``.xml`` or the ``.bin`` file may be given, the other one
-            being derived from it.
+            being derived from it. RVC2NG binaries contain their own
+            tensor definitions.
 
     Returns:
         Metadata of the model's inputs and outputs.
 
     Raises:
         ValueError: If the suffix is not one of the supported formats,
-            or if an ONNX or IR model cannot be read. The other
-            formats let their reader's own errors propagate, such as
+            an ONNX or IR model cannot be read, or an RVC2NG binary
+            has invalid tensor metadata. Other errors propagate, such as
             ``FileNotFoundError`` for a missing file.
 
     """
@@ -68,6 +65,8 @@ def get_metadata(model_path: Path) -> Metadata:
         return _get_metadata_dlc(model_path)
     if suffix == ".onnx":
         return _get_metadata_onnx(model_path)
+    if is_rvc2ng_model(model_path):
+        return _get_metadata_rvc2ng(model_path)
     if suffix in {".xml", ".bin"}:
         if suffix == ".xml":
             xml_path = model_path
@@ -81,6 +80,65 @@ def get_metadata(model_path: Path) -> Metadata:
     if suffix == ".tflite":
         return _get_metadata_tflite(model_path)
     raise ValueError(f"Unsupported model format: {suffix}")
+
+
+def _rvc2ng_commands(path: Path) -> str:
+    """Read the SDK's LZ4-compressed command text without loading weights.
+
+    Each header entry holds a tag, a payload-relative offset and the
+    compressed and uncompressed lengths in bytes.
+
+    Returns:
+        The command text containing the ordered tensor declarations.
+
+    Raises:
+        ValueError: If the command section is missing or exceeds 64 MiB.
+
+    """
+    from lz4.block import decompress
+
+    entry = struct.Struct("<4sIII")
+    with path.open("rb") as stream:
+        _, header_size, _, _ = entry.unpack(stream.read(entry.size))
+        for _ in range(header_size // entry.size - 1):
+            tag, offset, size, length = entry.unpack(stream.read(entry.size))
+            if tag == b"tcmd":
+                if max(size, length) > 64 * 1024 * 1024:
+                    raise ValueError("RVC2NG command text exceeds 64 MiB.")
+                stream.seek(header_size + offset)
+                return decompress(
+                    stream.read(size), uncompressed_size=length
+                ).decode()
+    raise ValueError(f"Missing RVC2NG command text in {path}.")
+
+
+def _get_metadata_rvc2ng(model_path: Path) -> Metadata:
+    """Read tensors in SDK order. Unmarked float and double use FP16."""
+    from lz4.block import LZ4BlockError
+
+    try:
+        commands = _rvc2ng_commands(model_path)
+    except (struct.error, LZ4BlockError) as exc:
+        raise ValueError(f"Invalid RVC2NG binary: {model_path}") from exc
+
+    metadata = Metadata({}, {}, {}, {})
+    tensors = re.findall(
+        r"^##### model_(input|output) (.+?) \{([\d, ]+)\}\s+"
+        r"tensor\((\w+)\)(?: (float32))?",
+        commands,
+        re.MULTILINE,
+    )
+    for kind, name, shape, dtype, override in tensors:
+        if kind == "input":
+            shapes, dtypes = metadata.input_shapes, metadata.input_dtypes
+        else:
+            shapes, dtypes = metadata.output_shapes, metadata.output_dtypes
+        shapes[name] = [int(n) for n in shape.split(",")]
+        default = "float16" if dtype in {"float", "double"} else dtype
+        dtypes[name] = DataType(override or default)
+    if not metadata.input_shapes or not metadata.output_shapes:
+        raise ValueError(f"Missing RVC2NG tensor metadata in {model_path}.")
+    return metadata
 
 
 def _get_metadata_dlc(path: Path) -> Metadata:

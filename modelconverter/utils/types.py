@@ -566,6 +566,7 @@ class Platform(Enum):
 
     HAILO = "hailo"
     RVC2 = "rvc2"
+    RVC2NG = "rvc2ng"
     RVC3 = "rvc3"
     RVC4 = "rvc4"
 
@@ -587,11 +588,21 @@ class QuantizationMode(Enum):
     CUSTOM = "CUSTOM"
 
 
+def is_rvc2ng_model(path: Path) -> bool:
+    """Check the same two binary chunks as DepthAI."""
+    if path.suffix != ".bin" or not path.is_file():
+        return False
+    with path.open("rb") as stream:
+        header = stream.read(20)
+    return header[:4] == b"bhdr" and header[16:] == b"bver"
+
+
 class InputFileType(Enum):
     """Format of the model given as the input of a conversion."""
 
     ONNX = "ONNX"
     IR = "IR"
+    RVC2NG = "RVC2NG"
     TFLITE = "TFLITE"
     DLC = "DLC"
     HAR = "HAR"
@@ -602,8 +613,8 @@ class InputFileType(Enum):
         """Determine the input file type from a path.
 
         Args:
-            path: Path to the model file. Only its suffix is examined;
-                the file need not exist.
+            path: Model path. Existing ``.bin`` files are checked for the
+                RVC2NG header to distinguish them from OpenVINO weights.
 
         Returns:
             The matching input file type.
@@ -622,7 +633,7 @@ class InputFileType(Enum):
         if path.suffix == ".onnx":
             return cls.ONNX
         if path.suffix in [".xml", ".bin"]:
-            return cls.IR
+            return cls.RVC2NG if is_rvc2ng_model(path) else cls.IR
         if path.suffix == ".tflite":
             return cls.TFLITE
         if path.suffix == ".dlc":
