@@ -25,6 +25,9 @@ COPY modelconverter /app/modelconverter/
 COPY pyproject.toml .
 RUN pip install -e . --no-deps --no-cache-dir
 
+ARG MODELCONVERTER_REVISION
+ENV MODELCONVERTER_REVISION=${MODELCONVERTER_REVISION}
+
 COPY docker/entrypoint_common.sh /app/
 COPY --chmod=755 docker/rvc2ng/entrypoint.sh /app/entrypoint.sh
 ENTRYPOINT ["/app/entrypoint.sh"]

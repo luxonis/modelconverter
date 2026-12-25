@@ -6,6 +6,7 @@ directories -- is plain filesystem work and is what a user is left with
 afterwards.
 """
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from modelconverter.utils.config import (
     InputConfig,
     SingleStageConfig,
 )
-from modelconverter.utils.types import Platform
+from modelconverter.utils.types import InputFileType, Platform
 from tests.helpers.onnx_factory import multi_file_external_onnx
 
 
@@ -89,7 +90,7 @@ def test_run_moves_the_export_and_records_the_buildinfo(
     It calls both abstract methods, renames what `export` produced to
     the original model name, and leaves the buildinfo beside it.
     """
-    config, _ = stage_config
+    config, external_data = stage_config
 
     exporter = StubExporter(config=config, output_dir=work_dir / "output")
     output = exporter.run()
@@ -98,7 +99,41 @@ def test_run_moves_the_export_and_records_the_buildinfo(
     assert output.parent == exporter.output_dir
     buildinfo = exporter.output_dir / "buildinfo.json"
     assert buildinfo.is_file()
-    assert "modelconverter_version" in json.loads(buildinfo.read_text())
+    info = json.loads(buildinfo.read_text())
+    assert "modelconverter_version" in info
+    assert (
+        info["source_model_sha256"]
+        == hashlib.sha256(config.input_model.read_bytes()).hexdigest()
+    )
+    assert info["external_data_sha256"] == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in external_data
+    }
+
+
+def test_ir_buildinfo_includes_original_xml_and_weights(tmp_path: Path):
+    xml = tmp_path / "my model.xml"
+    weights = xml.with_suffix(".bin")
+    xml.write_text("<net/>")
+    weights.write_bytes(b"weights")
+    config = SingleStageConfig.model_construct(
+        input_model=xml,
+        input_bin=weights,
+        input_file_type=InputFileType.IR,
+        inputs=[],
+        outputs=[],
+    )
+    exporter = StubExporter(config, tmp_path / "output")
+    exporter.run()
+
+    info = json.loads((exporter.output_dir / "buildinfo.json").read_bytes())
+    assert (
+        info["source_model_sha256"]
+        == hashlib.sha256(xml.read_bytes()).hexdigest()
+    )
+    assert info["external_data_sha256"] == {
+        weights.name: hashlib.sha256(weights.read_bytes()).hexdigest()
+    }
 
 
 def _image_input(**data: object) -> InputConfig:

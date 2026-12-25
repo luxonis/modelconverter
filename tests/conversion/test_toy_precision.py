@@ -3,14 +3,12 @@
 The bounded activation range keeps the convolution quantizable on Hailo.
 """
 
-import tarfile
 from pathlib import Path
 
 import cv2
 import numpy as np
 import numpy.typing as npt
 import pytest
-from luxonis_ml.nn_archive.config import Config as NNArchiveConfig
 
 from modelconverter.__main__ import convert
 from modelconverter.cli.utils import extract_preprocessing, get_configs
@@ -19,6 +17,7 @@ from modelconverter.platforms.getters import get_inferer
 from modelconverter.utils.config import ImageCalibrationConfig
 from modelconverter.utils.constants import OUTPUTS_DIR
 from modelconverter.utils.types import Platform
+from tests.helpers.archive_factory import read_archive_config
 from tests.helpers.conversion import (
     HAILO_NO_COMPILE_OPTS,
     write_toy_conv_config,
@@ -60,15 +59,6 @@ def inference_image(tmp_path_factory: pytest.TempPathFactory) -> Path:
         str(path), rng.integers(0, 256, (_SIZE, _SIZE, 3), dtype=np.uint8)
     )
     return path
-
-
-def _read_generated_archive(path: Path) -> NNArchiveConfig:
-    with tarfile.open(path) as archive:
-        config_file = archive.extractfile("config.json")
-        assert config_file is not None
-        config = NNArchiveConfig.model_validate_json(config_file.read())
-        assert config.model.metadata.path in archive.getnames()
-    return config
 
 
 def _to_nchw(
@@ -183,7 +173,7 @@ def test_externalized_calibration_matches_embedded_model(
     archive_dir = OUTPUTS_DIR / externalized_name
     archives = [*archive_dir.glob("*.tar.xz"), *archive_dir.glob("*.tar")]
     (archive_path,) = archives
-    archive_config = _read_generated_archive(archive_path)
+    archive_config = read_archive_config(archive_path)
     archived_input = archive_config.model.inputs[0]
     source_input = stage.inputs[0]
     preprocessing = archived_input.preprocessing

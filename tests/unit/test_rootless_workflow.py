@@ -3,7 +3,8 @@
 import ast
 import subprocess
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, get_args
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -15,6 +16,7 @@ from modelconverter.utils.constants import (
     CONTAINER_SHARED_DIR,
     HOST_OUTPUT_DIR_ENV_VAR,
 )
+from modelconverter.utils.tool_versions import PlatformName
 from tests.helpers.onnx_factory import single_io_onnx
 
 _IMAGE = "luxonis/modelconverter-rvc4:test"
@@ -262,12 +264,45 @@ def test_the_repository_is_mounted_into_a_dev_image(
     (work_dir / "tests").mkdir()
     (work_dir / "modelconverter").mkdir()
 
-    volumes = _strings(
-        _launch(config, monkeypatch, image=f"{_IMAGE}-dev").service["volumes"]
+    revision = "a" * 40 + "-dirty"
+    monkeypatch.setattr(docker_utils, "git_revision", lambda root: revision)
+    service = _launch(config, monkeypatch, image=f"{_IMAGE}-dev").service
+    volumes = _strings(service["volumes"])
+    assert (
+        _mapping(service["environment"])["MODELCONVERTER_REVISION"] == revision
     )
 
     assert f"{work_dir / 'tests'}:/app/tests" in volumes
     assert f"{work_dir / 'modelconverter'}:/app/modelconverter" in volumes
+
+
+@pytest.mark.parametrize("platform", get_args(PlatformName))
+def test_image_revision_comes_from_the_build_directory(
+    platform: PlatformName, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    if platform == "rvc2ng":
+        compiler = tmp_path / "docker/extra_packages/a3000conv-2.3.0.1"
+        compiler.parent.mkdir(parents=True)
+        compiler.touch()
+    downloaded = tmp_path / "downloaded"
+    monkeypatch.setattr(
+        docker_utils, "prepare_build_environment", lambda *_: downloaded
+    )
+    monkeypatch.setattr(docker_utils, "check_docker", lambda: None)
+    monkeypatch.setattr(
+        docker_utils,
+        "git_revision",
+        lambda root: None if root == downloaded else "a" * 40,
+    )
+    monkeypatch.setattr(docker_utils, "docker_bin", lambda: "docker")
+    run = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(docker_utils.subprocess, "run", run)
+
+    docker_utils.docker_build(platform, "latest")
+
+    revision = "" if platform == "rvc4" else "a" * 40
+    assert f"MODELCONVERTER_REVISION={revision}" in run.call_args.args[0]
 
 
 def test_a_serialized_argument_list_reaches_the_container_staged(

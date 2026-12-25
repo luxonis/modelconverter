@@ -399,6 +399,11 @@ archive. Each NN Archive includes the output folder's `config.yaml` and
 `output/` when using Docker. An existing destination is replaced only if
 empty or marked as previous conversion output; other contents are refused.
 
+For each stage, `buildinfo.json` records the original model's SHA-256 in `source_model_sha256`.
+For ONNX external data and OpenVINO IR weights, `external_data_sha256` maps file paths to checksums.
+`modelconverter_revision` is the converter's Git commit, or `null` if unknown.
+Dev containers use the mounted checkout. A `-dirty` suffix indicates edits to tracked files.
+
 The resolved `name` also names an implicit single stage in a flat config.
 Explicit `stages` keys are preserved. Imported NN Archives use
 `model.metadata.name` for the main stage key, independently of the package name. Package naming

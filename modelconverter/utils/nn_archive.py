@@ -675,6 +675,7 @@ def _attach_postprocessor(
     config: Config,
     main_stage_key: str,
     model_name: Path,
+    postprocessor_name: str | None,
 ) -> None:
     """Point the first head of the archive to the second stage model."""
     if len(config.stages) > 2:
@@ -689,7 +690,9 @@ def _attach_postprocessor(
             "Multistage NN Archives must specify 1 head in the archive config"
         )
     head = archive.model.heads[0]
-    head.metadata.postprocessor_path = f"{post_stage_key}{model_name.suffix}"
+    head.metadata.postprocessor_path = (
+        postprocessor_name or f"{post_stage_key}{model_name.suffix}"
+    )
 
 
 def _warn_if_renamed(
@@ -707,6 +710,7 @@ def modelconverter_config_to_nn(
     config: Config,
     *,
     model_name: Path,
+    postprocessor_name: str | None = None,
     orig_nn: NNArchiveConfig | None,
     preprocessing: dict[str, PreprocessingBlock],
     main_stage_key: str,
@@ -731,6 +735,7 @@ def modelconverter_config_to_nn(
         config: Config the conversion was run with.
         model_name: File name the converted model is stored under
             inside the archive.
+        postprocessor_name: File name of the compiled second stage, if present.
         orig_nn: Archive config the conversion started from, or
             ``None`` if it did not start from an archive.
         preprocessing: Preprocessing blocks to attach, keyed by input
@@ -856,7 +861,9 @@ def modelconverter_config_to_nn(
         ),
     )
     if len(config.stages) > 1:
-        _attach_postprocessor(archive, config, main_stage_key, model_name)
+        _attach_postprocessor(
+            archive, config, main_stage_key, model_name, postprocessor_name
+        )
     return archive
 
 
@@ -1175,7 +1182,7 @@ def generate_archive(
         platform: Platform the models were built for.
         cfg: Config the conversion was run with.
         main_stage: Key of the stage holding the main model.
-        out_models: Converted model files to put into the archive.
+        out_models: Converted files in configuration stage order.
         output_path: Directory the archive is written to, and where
             ``buildinfo.json`` and ``config.yaml`` are picked up from.
         archive_cfg: Archive config the conversion started from, or
@@ -1190,15 +1197,23 @@ def generate_archive(
     Returns:
         Path to the created archive.
 
+    Raises:
+        ValueError: Two stages would write the same file in the archive.
     """
     logger.info("Converting to NN archive")
-    if len(out_models) > 1:
-        model_name = f"{main_stage}{out_models[0].suffix}"
-    else:
-        model_name = out_models[0].name
+    stage_files = {
+        stage: path.name
+        for stage, path in zip(cfg.stages, out_models, strict=True)
+    }
+    if len(set(stage_files.values())) != len(stage_files):
+        raise ValueError(
+            "NNArchive stages must have distinct model filenames."
+        )
+    main_file = stage_files.pop(main_stage)
     nn_archive = modelconverter_config_to_nn(
         cfg,
-        model_name=Path(model_name),
+        model_name=Path(main_file),
+        postprocessor_name=next(iter(stage_files.values()), None),
         orig_nn=archive_cfg,
         preprocessing=preprocessing,
         main_stage_key=main_stage,

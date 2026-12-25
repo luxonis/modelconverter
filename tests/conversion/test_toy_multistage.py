@@ -363,7 +363,7 @@ def two_stage_archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "config_version": "1.0",
         "model": {
             "metadata": {
-                "name": "main",
+                "name": "classifier",
                 "path": "main.onnx",
                 "precision": "float32",
             },
@@ -406,7 +406,9 @@ def two_stage_archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
     )
 
 
-@pytest.mark.parametrize("platform_name", platform_params())
+@pytest.mark.parametrize(
+    "platform_name", platform_params((*ALL_PLATFORMS, "rvc2ng"))
+)
 def test_two_stage_archive_to_archive(
     platform_name: str, two_stage_archive: Path
 ):

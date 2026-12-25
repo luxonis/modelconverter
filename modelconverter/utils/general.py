@@ -5,11 +5,37 @@ model names into something the conversion tools accept, and formatting
 or parsing the byte sizes used to report on and bound the disk cache.
 """
 
+import hashlib
 import re
+import shutil
+import subprocess
 from contextlib import suppress
 from pathlib import Path
 
 from loguru import logger
+
+
+def file_sha256(path: Path) -> str:
+    """Return the SHA-256 digest of a file without loading it into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def git_revision(root: Path) -> str | None:
+    """Return the checkout's full commit ID with a dirty suffix for local edits."""
+    if not (root / ".git").exists() or not shutil.which("git"):
+        return None
+    result = subprocess.run(
+        ["git", "describe", "--always", "--dirty", "--abbrev=40", "--match="],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.strip() or None
 
 
 def _normalize_underscores(s: str) -> str:

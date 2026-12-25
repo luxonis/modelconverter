@@ -5,6 +5,7 @@ No network, cloud, Docker or vendor tooling: the dummy ONNX models and NN-archiv
 ``resolve_path`` short-circuit on ``Path.exists()`` so nothing is downloaded.
 """
 
+import json
 import os
 import shutil
 import tarfile
@@ -1975,23 +1976,47 @@ def test_single_model_roundtrip(dummy_onnx: Path, name: str):
     assert isinstance(reparsed, Config)
 
 
-def test_multiple_models_use_stage_name(dummy_onnx: Path):
+def test_multistage_archive_uses_exported_filenames(dummy_onnx: Path):
     out_dir = _prepare_output("multi")
     out_a = out_dir / "a.onnx"
     out_b = out_dir / "b.onnx"
     shutil.copy(dummy_onnx, out_a)
     shutil.copy(dummy_onnx, out_b)
-    config = _config_from_overrides(dummy_onnx)
-    main_stage = next(iter(config.stages))
+    config = Config.get_config(
+        None,
+        {
+            "name": "multi",
+            "stages": {
+                "post": {"input_model": str(dummy_onnx)},
+                "main": {"input_model": str(dummy_onnx)},
+            },
+        },
+    )
+    orig = archive_from_model(dummy_onnx)
+    orig.model.heads = [
+        Head(
+            name="head",
+            parser="Classification",
+            metadata=HeadMetadata(postprocessor_path="old.onnx"),
+            outputs=["output0"],
+        )
+    ]
     archive = generate_archive(
-        Platform.RVC2,
+        Platform.RVC2NG,
         config,
-        main_stage=main_stage,
+        main_stage="main",
         out_models=[out_a, out_b],
         output_path=out_dir,
-        archive_cfg=None,
+        archive_cfg=orig,
         preprocessing={},
         inference_model_path=dummy_onnx,
     )
-    assert archive.exists()
-    assert archive.name.endswith(".rvc2.tar.xz")
+    with tarfile.open(archive) as tar:
+        member = tar.extractfile("config.json")
+        assert member is not None
+        model = json.load(member)["model"]
+        assert model["metadata"]["path"] == out_b.name
+        assert (
+            model["heads"][0]["metadata"]["postprocessor_path"] == out_a.name
+        )
+        assert {out_a.name, out_b.name} <= set(tar.getnames())

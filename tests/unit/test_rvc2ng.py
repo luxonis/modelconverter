@@ -1,6 +1,7 @@
 """RVC2NG conversion contracts that can be checked without the SDK."""
 
 import csv
+import hashlib
 import json
 import shutil
 import struct
@@ -154,7 +155,9 @@ def test_native_archive(
     tune: bool,
 ):
     precision = "int8" if calibration else "float16"
+    monkeypatch.setenv("MODELCONVERTER_REVISION", "a" * 40)
     model = build_toy_conv_onnx(tmp_path / "toy.onnx")
+    source_hash = hashlib.sha256(model.read_bytes()).hexdigest()
     frame = np.random.default_rng(42).integers(
         0, 256, (1, 3, 32, 32), dtype=np.uint8
     )
@@ -227,7 +230,7 @@ def test_native_archive(
     assert bound.arguments["platform"] is Platform.RVC2NG
     command(*bound.args, **bound.kwargs)
     archive_path = tmp_path / "output" / "result" / "toy.rvc2ng.tar.xz"
-    _check_archive(archive_path, precision, tune=tune)
+    _check_archive(archive_path, precision, source_hash, tune=tune)
 
     benchmark = RVC2NGBenchmark(str(archive_path))
     packet, configure = benchmark._prepare_network(Mock())
@@ -237,7 +240,9 @@ def test_native_archive(
     network_node.setNNArchive.assert_called_once()
 
 
-def _check_archive(archive_path: Path, precision: str, *, tune: bool) -> None:
+def _check_archive(
+    archive_path: Path, precision: str, source_hash: str, *, tune: bool
+) -> None:
     with tarfile.open(archive_path) as archive:
         assert set(archive.getnames()) == {
             "config.json",
@@ -250,7 +255,11 @@ def _check_archive(archive_path: Path, precision: str, *, tune: bool) -> None:
         network = json.load(cfg)["model"]
         info = archive.extractfile("buildinfo.json")
         assert info is not None
-        commands = json.load(info)["cmd_info"]
+        build = json.load(info)
+        assert build["source_model_sha256"] == source_hash
+        assert build["modelconverter_revision"] == "a" * 40
+        assert build["compiler_version"] == "2.3.0.1"
+        commands = build["cmd_info"]
         assert ("quantize" in commands) == (precision == "int8")
         export = commands["export"]
         if tune:

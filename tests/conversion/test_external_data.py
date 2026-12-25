@@ -17,11 +17,14 @@ Run inside the platform Docker image, e.g.::
     modelconverter shell rvc4 --dev -c 'python -m pytest -k external_data'
 """
 
+import hashlib
+import json
 from pathlib import Path
 
 import pytest
 
 from modelconverter.__main__ import convert
+from modelconverter.utils.constants import OUTPUTS_DIR
 from modelconverter.utils.types import Platform
 from tests.helpers.conversion import (
     HAILO_FAST_OPTS,
@@ -29,7 +32,7 @@ from tests.helpers.conversion import (
     write_toy_conv_config,
 )
 from tests.helpers.platform_options import platform_options
-from tests.helpers.platforms import platform_params
+from tests.helpers.platforms import ALL_PLATFORMS, platform_params
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +45,9 @@ def external_data_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return config_path
 
 
-@pytest.mark.parametrize("platform_name", platform_params())
+@pytest.mark.parametrize(
+    "platform_name", platform_params((*ALL_PLATFORMS, "rvc2ng"))
+)
 def test_external_data(platform_name: str, external_data_config: Path):
     platform = Platform(platform_name)
     output_name = f"_external-data-{platform_name}"
@@ -56,3 +61,14 @@ def test_external_data(platform_name: str, external_data_config: Path):
         to="native",
     )
     assert_produced(output_name)
+    info = OUTPUTS_DIR / output_name / "buildinfo.json"
+    build = json.loads(info.read_bytes())
+    source = external_data_config.with_suffix(".onnx")
+    assert (
+        build["source_model_sha256"]
+        == hashlib.sha256(source.read_bytes()).hexdigest()
+    )
+    weights = external_data_config.with_suffix(".onnx_data")
+    assert build["external_data_sha256"] == {
+        weights.name: hashlib.sha256(weights.read_bytes()).hexdigest()
+    }

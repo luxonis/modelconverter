@@ -39,6 +39,7 @@ from modelconverter.utils.constants import (
     get_cache_dir,
     in_docker,
 )
+from modelconverter.utils.general import git_revision
 from modelconverter.utils.input_staging import claim_cache
 from modelconverter.utils.telemetry import telemetry_environment
 from modelconverter.utils.tool_versions import (
@@ -189,13 +190,17 @@ def generate_compose_config(
         environment.update(extra_environment)
 
     cwd = Path.cwd().absolute()
+    is_dev = image.endswith("-dev")
     host_output_dir = cwd / "output"
     environment[HOST_OUTPUT_DIR_ENV_VAR] = str(host_output_dir)
     volumes = [
         f"{get_cache_dir()}:{CONTAINER_SHARED_DIR}",
         f"{host_output_dir}:/app/output",
-        *_project_volumes(cwd, is_dev=image.endswith("-dev")),
+        *_project_volumes(cwd, is_dev=is_dev),
     ]
+    if is_dev and (cwd / "modelconverter").is_dir():
+        volumes.append(f"{cwd / 'modelconverter'}:/app/modelconverter")
+        environment["MODELCONVERTER_REVISION"] = git_revision(cwd) or ""
 
     service: Params = {
         "environment": environment,
@@ -280,11 +285,6 @@ def _project_volumes(cwd: Path, *, is_dev: bool) -> list[str]:
     # repository-relative path, so those have to be reachable too.
     if (cwd / "configs").exists():
         volumes.append(f"{cwd / 'configs'}:/app/configs")
-    # In dev images the package is baked in (`pip install -e .`), so a source
-    # change would otherwise need an image rebuild to take effect. Mount the
-    # host source over it so edits to modelconverter are live in the container.
-    if is_dev and (cwd / "modelconverter").exists():
-        volumes.append(f"{cwd / 'modelconverter'}:/app/modelconverter")
     return volumes
 
 
@@ -388,6 +388,8 @@ def docker_build(
         str(build_dir),
     ]
     args += ["--build-arg", f"VERSION={version}"]
+    revision = git_revision(build_dir) or ""
+    args += ["--build-arg", f"MODELCONVERTER_REVISION={revision}"]
     if bare_tag == "dev":
         # Dev images also carry the test/coverage tooling so the suite can be
         # run inside the container (e.g. `modelconverter shell <t> --dev -c pytest`).

@@ -8,7 +8,17 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
+from luxonis_ml.nn_archive.config import Config as NNArchiveConfig
 from luxonis_ml.typing import Params, ParamValue, PathType
+
+
+def read_archive_config(path: Path) -> NNArchiveConfig:
+    with tarfile.open(path) as archive:
+        config_file = archive.extractfile("config.json")
+        assert config_file is not None
+        config = NNArchiveConfig.model_validate_json(config_file.read())
+        assert config.model.metadata.path in archive.getnames()
+    return config
 
 
 def default_archive_config(*, heads: Sequence[ParamValue] = ()) -> Params:

@@ -187,6 +187,9 @@ RUN <<EOF
 
 EOF
 
+ARG MODELCONVERTER_REVISION
+ENV MODELCONVERTER_REVISION=${MODELCONVERTER_REVISION}
+
 # The tools and the entrypoint run as root. On exit, the entrypoint
 # gives the mounts back to the host user (docker/entrypoint_common.sh).
 # nosemgrep: missing-user-entrypoint

@@ -10,6 +10,7 @@ per-platform exporters subclass.
 """
 
 import json
+import os
 import shutil
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
@@ -40,6 +41,7 @@ from modelconverter.utils.config import (
     RandomCalibrationConfig,
     SingleStageConfig,
 )
+from modelconverter.utils.general import file_sha256, git_revision
 from modelconverter.utils.onnx_compatibility import (
     get_external_data_paths,
     has_external_data,
@@ -182,6 +184,8 @@ class Exporter(ABC):
         with (self.output_dir / "config.yaml").open("w") as f:
             f.write(config.model_dump_json(indent=4))
 
+        self._source_model_sha256 = file_sha256(input_model)
+        self._external_data_sha256: dict[str, str] = {}
         sanitized_model_name = (
             sanitize_net_name(input_model.stem) + input_model.suffix
         )
@@ -206,17 +210,22 @@ class Exporter(ABC):
         model_dir = input_model.parent.resolve()
         for external_data_path in external_data_paths:
             relative = external_data_path.relative_to(model_dir)
+            self._external_data_sha256[str(relative)] = file_sha256(
+                external_data_path
+            )
             for directory in (self.intermediate_outputs_dir, self.output_dir):
                 dest = directory / relative
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(external_data_path, dest)
         if self._input_file_type == InputFileType.IR:
-            assert self.config.input_bin is not None
+            weights = self.config.input_bin
+            assert weights is not None
+            self._external_data_sha256[weights.name] = file_sha256(weights)
             shutil.copy(
-                self.config.input_bin,
+                weights,
                 (
                     self.intermediate_outputs_dir
-                    / sanitize_net_name(self.config.input_bin.stem)
+                    / sanitize_net_name(weights.stem)
                 ).with_suffix(".bin"),
             )
         self._input_model = (
@@ -301,7 +310,8 @@ class Exporter(ABC):
 
         Runs `export`, renames its result after the original model,
         drops the intermediate outputs unless they are to be kept, and
-        writes ``buildinfo.json``.
+        records the converter revision, original input checksums and
+        toolchain details in ``buildinfo.json``.
 
         Returns:
             Path of the converted model in the output directory.
@@ -321,11 +331,16 @@ class Exporter(ABC):
         if not self._keep_intermediate_outputs:  # pragma: no cover
             shutil.rmtree(self.intermediate_outputs_dir)
 
-        buildinfo = {
+        buildinfo: Params = {
             "cmd_info": self._cmd_info,
             "modelconverter_version": version("modelconv"),
+            "modelconverter_revision": os.getenv("MODELCONVERTER_REVISION")
+            or git_revision(Path(__file__).resolve().parents[2]),
+            "source_model_sha256": self._source_model_sha256,
             **self.exporter_buildinfo(),
         }
+        if self._external_data_sha256:
+            buildinfo["external_data_sha256"] = self._external_data_sha256
 
         with (self.output_dir / "buildinfo.json").open("w") as f:
             json.dump(buildinfo, f, indent=4)

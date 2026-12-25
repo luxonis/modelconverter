@@ -130,7 +130,8 @@ jobs:
       - name: Build image
         run: |
           docker build -f "docker/${PACKAGE}/Dockerfile" \
-            -t "${LOCAL_NAME}" . --build-arg VERSION="${VERSION}"
+            -t "${LOCAL_NAME}" . --build-arg VERSION="${VERSION}" \
+            --build-arg MODELCONVERTER_REVISION="$(git rev-parse HEAD)"
 
       - name: GHCR publish latest
         run: |

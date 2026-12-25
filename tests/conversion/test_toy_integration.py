@@ -64,6 +64,9 @@ PRECISIONS: dict[str, list[Precision]] = {
             error_limit=_ERROR_LIMIT,
         ),
     ],
+    "rvc2ng": [
+        Precision("fp16", error_limit=_ERROR_LIMIT),
+    ],
     "rvc3": [
         Precision(
             "non-quant",

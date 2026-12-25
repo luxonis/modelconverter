@@ -38,7 +38,12 @@ from luxonis_ml.typing import ParamValue
 from modelconverter.utils.constants import CONTAINER_SHARED_DIR, get_cache_dir
 from modelconverter.utils.environ import environ
 from modelconverter.utils.filesystem_utils import get_protocol
-from modelconverter.utils.general import dir_stats, human_size, parse_size
+from modelconverter.utils.general import (
+    dir_stats,
+    file_sha256,
+    human_size,
+    parse_size,
+)
 from modelconverter.utils.onnx_compatibility import get_external_data_paths
 from modelconverter.utils.types import Platform, is_rvc2ng_model
 
@@ -1375,11 +1380,7 @@ _DIGEST = re.compile(r"[0-9a-f]{16}")
 
 
 def _hash_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()[:16]
+    return file_sha256(path)[:16]
 
 
 def hash_file_memoized(path: Path) -> str:
