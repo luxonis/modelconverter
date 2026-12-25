@@ -68,8 +68,7 @@ jobs:
       packages: write
     env:
       PACKAGE: ${{ matrix.package }}
-      NAME: luxonis/modelconverter-${{ matrix.package }}
-      STEM: modelconverter-${{ matrix.package }}
+      STEM: modelconverter-${{ matrix.package }}${{ matrix.package == 'rvc2ng' && '-private' || '' }}
       VERSION: ${{ matrix.version }}
       DEFAULT: ${{ matrix.default }}
       LOCAL_NAME: luxonis/modelconverter-${{ matrix.package }}:${{ matrix.version }}-latest
@@ -88,7 +87,7 @@ jobs:
         run: |
           visibility=$(gh api "orgs/luxonis/packages/container/${STEM}" --jq .visibility)
           if [[ "$visibility" != internal ]]; then
-            echo "::error::Set ${NAME} visibility to internal before publishing RVC2NG."
+            echo "::error::Set luxonis/${STEM} visibility to internal before publishing RVC2NG."
             exit 1
           fi
 
@@ -133,11 +132,11 @@ jobs:
 
       - name: GHCR publish latest
         run: |
-          GHCR_NAME="ghcr.io/${LOCAL_NAME}"
+          GHCR_NAME="ghcr.io/luxonis/${STEM}:${VERSION}-latest"
           docker tag "${LOCAL_NAME}" "${GHCR_NAME}"
           docker push "${GHCR_NAME}"
           if [ "${VERSION}" = "${DEFAULT}" ]; then
-            GHCR_LATEST_NAME="ghcr.io/${NAME}:latest"
+            GHCR_LATEST_NAME="ghcr.io/luxonis/${STEM}:latest"
             docker tag "${LOCAL_NAME}" "${GHCR_LATEST_NAME}"
             docker push "${GHCR_LATEST_NAME}"
           fi
@@ -145,7 +144,7 @@ jobs:
       - name: GHCR publish SHA
         run: |
           SHA=$(git rev-parse --short HEAD)
-          GHCR_NAME="ghcr.io/${NAME}:${VERSION}-${SHA}"
+          GHCR_NAME="ghcr.io/luxonis/${STEM}:${VERSION}-${SHA}"
           docker tag "${LOCAL_NAME}" "${GHCR_NAME}"
           docker push "${GHCR_NAME}"
 

@@ -339,7 +339,7 @@ def docker_build(
             the platform's default version.
         image: Full name of the image to build. If it carries no tag,
             the ``<version>-<bare_tag>`` tag is appended. Defaults to
-            ``luxonis/modelconverter-<platform>``.
+            the platform image.
 
     Returns:
         The name of the built image, including its tag.
@@ -363,20 +363,12 @@ def docker_build(
                 "and run from the ModelConverter repository root."
             )
 
-    tag_version = rvc4_tag_version(version) if platform == "rvc4" else version
     if platform == "rvc4" and bare_tag != "dev":
         build_dir = prepare_build_environment(platform, version)
     else:
         build_dir = Path()
 
-    tag = f"{tag_version}-{bare_tag}"
-
-    if image is not None:
-        _, image_tag = parse_repository_tag(image)
-        if image_tag is None:
-            image = f"{image}:{tag}"
-    else:
-        image = f"luxonis/modelconverter-{platform}:{tag}"
+    image = _get_candidate_docker_images(platform, bare_tag, version, image)[0]
 
     args = [
         docker_bin(),
@@ -616,7 +608,7 @@ def get_docker_image(
         version: Version of the underlying conversion tools.
         image: Full name of the image to use. If it carries no tag, the
             ``<version>-<bare_tag>`` tag is appended. Defaults to
-            ``luxonis/modelconverter-<platform>``.
+            the platform image.
 
     Returns:
         The name of the image to run, including its tag.
@@ -650,7 +642,8 @@ def _get_candidate_docker_images(
         if image_tag is None:
             image = f"{image_repo}:{tag}"
     else:
-        image_repo = f"luxonis/modelconverter-{platform}"
+        suffix = "-private" if platform == "rvc2ng" else ""
+        image_repo = f"luxonis/modelconverter-{platform}{suffix}"
         image_tag = None
         image = f"{image_repo}:{tag}"
 
@@ -681,7 +674,7 @@ def get_local_docker_image(
         version: Version of the underlying conversion tools.
         image: Full name of the image to look for. If it carries no tag,
             the ``<version>-<bare_tag>`` tag is appended. Defaults to
-            ``luxonis/modelconverter-<platform>``.
+            the platform image.
 
     Returns:
         The full name of the first matching local image, including its

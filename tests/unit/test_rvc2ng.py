@@ -63,13 +63,18 @@ def docker_client(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 
 def test_pull_internal_image(docker_client: Mock):
+    docker_client.images.list.return_value = [
+        Mock(tags=["ghcr.io/luxonis/modelconverter-rvc2ng:2.3.0.1-latest"])
+    ]
     docker_client.api.pull.return_value = []
 
     image = docker_utils.get_docker_image("rvc2ng", "latest", "2.3.0.1")
 
-    assert image == "ghcr.io/luxonis/modelconverter-rvc2ng:2.3.0.1-latest"
+    assert (
+        image == "ghcr.io/luxonis/modelconverter-rvc2ng-private:2.3.0.1-latest"
+    )
     docker_client.api.pull.assert_called_once_with(
-        "ghcr.io/luxonis/modelconverter-rvc2ng",
+        "ghcr.io/luxonis/modelconverter-rvc2ng-private",
         tag="2.3.0.1-latest",
         stream=True,
     )
@@ -87,7 +92,7 @@ def test_local_build_without_registry_access(
 
 
 def test_reuse_local_image(docker_client: Mock):
-    image = "ghcr.io/luxonis/modelconverter-rvc2ng:2.3.0.1-latest"
+    image = "ghcr.io/luxonis/modelconverter-rvc2ng-private:2.3.0.1-latest"
     docker_client.images.list.return_value = [Mock(tags=[image])]
     assert (
         docker_utils.get_docker_image("rvc2ng", "latest", "2.3.0.1") == image

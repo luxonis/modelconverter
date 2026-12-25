@@ -169,6 +169,10 @@ The following images are available on [Luxonis GitHub Container Registry](https:
 - `ghcr.io/luxonis/modelconverter-rvc2:2021.4.0-latest`
 - `ghcr.io/luxonis/modelconverter-rvc2:2022.3.0-latest`
 
+**RVC2NG (internal)**
+
+- `ghcr.io/luxonis/modelconverter-rvc2ng-private:2.3.0.1-latest`
+
 **RVC3**
 
 - `ghcr.io/luxonis/modelconverter-rvc3:2022.3.0-latest`
