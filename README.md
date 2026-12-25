@@ -234,6 +234,10 @@ To keep selected layers in floating point, set `rvc2ng.exclude_layers` to a list
 modelconverter convert rvc2ng --path model.onnx rvc2ng.quantization_mode INT8_STANDARD calibration.path ./images
 ```
 
+Set `rvc2ng.tune_execution_order` to `true` to search for a faster execution order during export. The search runs on the CPU.
+The search evaluates up to `rvc2ng.max_evals` candidates (default 300) with `rvc2ng.seed` (default 0).
+Benchmark both exports on the device to check for a speedup.
+
 ##### RVC3
 
 Only the version `2022.3.0` of `OpenVino` is supported for `RVC3`. Follow the same instructions as for `RVC2` to use the correct archive.
@@ -801,6 +805,17 @@ modelconverter benchmark rvc4 --model-path <path_to_model.tar.xz>
 The command prints a table with the benchmark results to the console and
 optionally saves the results to a `.csv` file.
 
+To benchmark an RVC2NG `.bin` or NNArchive directly with DMP, you need root
+SSH access, SCP and `inference_single_session` on the device.
+
+```bash
+modelconverter benchmark rvc2ng --model-path model.tar.xz --no-dai-benchmark --device-ip <ip> --num-images 100
+```
+
+DMP measures `--num-images` inferences (default 500) with random inputs,
+excluding one warmup. It reports FPS, mean latency and DRAM bytes read and
+written per inference. This mode needs neither DepthAI nor `lz4`.
+
 > [!IMPORTANT]
 > **Device Connection Requirements for RVC4**: The device must be connected and accessible either using the [Android Debug Bridge (ADB)](https://developer.android.com/tools/adb) or via SSH for the benchmarking to work in the following cases:
 >
@@ -816,6 +831,7 @@ optionally saves the results to a `.csv` file.
 > `depthai` backend (default):
 >
 > - `--benchmark-time`: The duration of the benchmark in seconds (default is 20 seconds).
+> - For slow models, lower `--num-messages`. The benchmark checks elapsed time after each report (50 frames by default).
 > - `--input-fps`: The rate at which inputs are sent. It accepts `-1`
 >   for no limit or a positive float (default is `-1`).
 >
@@ -827,6 +843,8 @@ optionally saves the results to a `.csv` file.
 > Benchmark input support depends on the platform and backend:
 >
 > - **RVC2**: `--model-path` can be a local `.blob`, an NN Archive (`.tar.xz`), or a model slug from [Luxonis HubAI](https://hub.luxonis.com/ai).
+> - **RVC2NG** defaults to DepthAI. This backend requires a build with RVC2NG support. Use a native NNArchive or install `lz4` to benchmark a standalone `.bin`.
+>   Latency estimates the NN node's recent processing time, excluding queue waits. Short runs may report `N/A` before the first timing sample.
 > - **RVC4** with `--dai-benchmark` (default): `--model-path` can be an NN Archive (`.tar.xz`) or a model slug from [Luxonis HubAI](https://hub.luxonis.com/ai).
 > - **RVC4** with `--no-dai-benchmark`: `--model-path` can be an NN Archive (`.tar.xz`), a model slug from [Luxonis HubAI](https://hub.luxonis.com/ai) or a `.dlc` file.
 >   In the case of a `.dlc` file, the tool `snpe-dlc-info` must be available in `PATH` either on the host machine or on the device.

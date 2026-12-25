@@ -724,6 +724,10 @@ def shell(
     os.execle("/bin/bash", *args, os.environ)  # noqa: S606
 
 
+_dai_benchmark_option = Parameter(group=["RVC2", "RVC2NG", "RVC4"])
+_native_benchmark_option = Parameter(group=["RVC2NG", "RVC4"])
+
+
 @app.meta.command(group=device_commands)
 def benchmark(
     platform: CLIPlatform,
@@ -732,11 +736,11 @@ def benchmark(
     model_path: str,
     full: bool = False,
     save: bool = False,
-    repetitions: Annotated[int, Parameter(group=["RVC2", "RVC4"])] = 10,
-    benchmark_time: Annotated[int, Parameter(group=["RVC2", "RVC4"])] = 20,
-    input_fps: Annotated[float, Parameter(group=["RVC2", "RVC4"])] = -1.0,
-    num_threads: Annotated[int, Parameter(group=["RVC2", "RVC4"])] = 2,
-    num_messages: Annotated[int, Parameter(group=["RVC2", "RVC4"])] = 50,
+    repetitions: Annotated[int, _dai_benchmark_option] = 10,
+    benchmark_time: Annotated[int, _dai_benchmark_option] = 20,
+    input_fps: Annotated[float, _dai_benchmark_option] = -1.0,
+    num_threads: Annotated[int, _dai_benchmark_option] = 2,
+    num_messages: Annotated[int, _dai_benchmark_option] = 50,
     requests: Annotated[int, Parameter(group="RVC3")] = 1,
     profile: Annotated[
         Literal[
@@ -754,10 +758,10 @@ def benchmark(
         Parameter(group="RVC4"),
     ] = "balanced",
     runtime: Annotated[Literal["dsp", "cpu"], Parameter(group="RVC4")] = "dsp",
-    num_images: Annotated[int, Parameter(group="RVC4")] = 500,
-    device_ip: Annotated[str | None, Parameter(group="RVC4")] = None,
+    num_images: Annotated[int, _native_benchmark_option] = 500,
+    device_ip: Annotated[str | None, _native_benchmark_option] = None,
     device_id: Annotated[str | None, Parameter(group="RVC4")] = None,
-    dai_benchmark: Annotated[bool, Parameter(group="RVC4")] = True,
+    dai_benchmark: Annotated[bool, _native_benchmark_option] = True,
     device_monitor: Annotated[bool, Parameter(group="RVC4")] = True,
 ) -> None:
     """Run benchmark on the specified platform.
@@ -781,18 +785,17 @@ def benchmark(
         requests: The number of requests to perform.
         profile: The SNPE profile to use for inference.
         runtime: The SNPE runtime to use for inference (dsp or cpu).
-        num_images: The number of images to use for inference. Only
-            relevant for SNPE backend.
-        device_ip: IP address of the device to run the benchmark on.
-            Interchangeable with ``device_id``. If neither is given, DAI
-            selects the default device. If both are given, ``device_id``
-            takes precedence.
+        num_images: Measured inferences for DMP or images for SNPE.
+            DMP runs one extra warmup inference.
+        device_ip: Device IP address. Required for native RVC2NG over
+            SSH. DepthAI selects a device automatically if you omit the IP
+            and device ID. On RVC4, ``device_id`` takes precedence.
         device_id: The unique ID of the device to run the benchmark on.
             Interchangeable with ``device_ip``. If neither is given, DAI
             selects the default device. If both are given, ``device_id``
             takes precedence.
-        dai_benchmark: Whether to run the benchmark using the DAI V3. If
-            ``False``, the SNPE tools are used.
+        dai_benchmark: Use DepthAI by default. Disable to run DMP on
+            RVC2NG or SNPE on RVC4.
         device_monitor: Whether to monitor the device performance during
             benchmarking and include it in the results. Only relevant
             for RVC4.
@@ -810,13 +813,16 @@ def benchmark(
             "num_threads": num_threads,
             "num_messages": num_messages,
         }
+        if platform in {Platform.RVC2NG, Platform.RVC4}:
+            kwargs |= {
+                "num_images": num_images,
+                "dai_benchmark": dai_benchmark,
+                "device_ip": device_ip,
+            }
         if platform is Platform.RVC4:
             kwargs |= {
                 "profile": profile,
                 "runtime": runtime,
-                "num_images": num_images,
-                "dai_benchmark": dai_benchmark,
-                "device_ip": device_ip,
                 "device_id": device_id,
                 "device_monitor": device_monitor,
             }

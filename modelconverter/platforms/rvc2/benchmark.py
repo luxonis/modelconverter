@@ -17,10 +17,13 @@ from modelconverter.platforms.base_benchmark import (
     Benchmark,
     Configuration,
     Result,
-    get_input_fps,
-    get_option,
 )
-from modelconverter.platforms.dai_benchmark import run_dai_benchmark
+from modelconverter.platforms.dai_benchmark import (
+    DAI_DEFAULTS,
+    NetworkSetup,
+    benchmark_dai_model,
+    dai_thread_sweep,
+)
 from modelconverter.utils import environ
 from modelconverter.utils.log_latency import RVC2_INFERENCE_LATENCY_RE
 
@@ -33,80 +36,31 @@ class RVC2Benchmark(Benchmark):
     @property
     @override
     def default_configuration(self) -> Configuration:
-        """Default configuration for RVC2 benchmarking.
+        """DepthAI settings for a single run.
 
-        Configuration options:
-            ``repetitions``
-                The number of repetitions to perform (ignored if
-                ``benchmark_time`` is set).
-            ``benchmark_time``
-                Duration in seconds for time-based benchmarking (overrides
-                ``repetitions``).
-            ``input_fps``
-                Rate at which inputs are sent. ``-1`` removes the
-                limit.
-            ``num_messages``
-                The number of messages measured for each report.
-            ``num_threads``
-                The number of threads to use for inference.
+        A positive ``benchmark_time`` in seconds overrides ``repetitions``.
+        Each report covers ``num_messages`` inputs. Use ``num_threads`` to set
+        inference parallelism and ``input_fps=-1`` for unlimited input rate.
         """
-        return {
-            "repetitions": 10,
-            "benchmark_time": 20,
-            "input_fps": -1.0,
-            "num_messages": 50,
-            "num_threads": 2,
-        }
+        return DAI_DEFAULTS.copy()
 
     @property
     @override
     def all_configurations(self) -> list[Configuration]:
-        """The configurations used by the full benchmark.
-
-        Covers one, two and three inference threads, leaving the
-        remaining options to the caller.
-        """
-        return [{"num_threads": i} for i in [1, 2, 3]]
+        return dai_thread_sweep()
 
     @override
     def benchmark(self, configuration: Configuration) -> Result:
-        """Run a single benchmark of the model on the device.
-
-        Args:
-            configuration: Configuration to benchmark with. All the
-                options of `default_configuration` must be present.
-
-        Returns:
-            The mean throughput under ``fps`` and the mean inference
-            latency in milliseconds under ``latency``, the latter being
-            ``"N/A"`` when the device logged no latency at all.
-
-        """
-        return self._benchmark(
-            self.model_path,
-            repetitions=get_option(configuration, "repetitions", int),
-            num_messages=get_option(configuration, "num_messages", int),
-            num_threads=get_option(configuration, "num_threads", int),
-            benchmark_time=get_option(configuration, "benchmark_time", int),
-            input_fps=get_input_fps(configuration),
+        """Measure throughput and inference latency from RVC2 device logs."""
+        return benchmark_dai_model(
+            configuration,
+            platform="RVC2",
+            prepare_network=self._prepare_network,
+            latency_pattern=RVC2_INFERENCE_LATENCY_RE,
         )
 
-    @staticmethod
-    def _benchmark(
-        model_path: PathType,
-        *,
-        repetitions: int,
-        num_messages: int,
-        num_threads: int,
-        benchmark_time: int,
-        input_fps: float,
-    ) -> Result:
-        device = dai.Device()
-        if device.getPlatform() != dai.Platform.RVC2:
-            raise ValueError(
-                f"Found {device.getPlatformAsString()}, expected RVC2 platform."
-            )
-        model = _load_model(model_path, device)
+    def _prepare_network(self, device: dai.Device) -> NetworkSetup:
+        model = _load_model(self.model_path, device)
 
         def configure_network(network: dai.node.NeuralNetwork) -> None:
             """Load the archive or the blob into the network node."""
@@ -115,19 +69,7 @@ class RVC2Benchmark(Benchmark):
             else:
                 network.setBlobPath(model)
 
-        # RVC2 reports per-inference latency at TRACE level.
-        return run_dai_benchmark(
-            device,
-            _random_input_data(model),
-            configure_network,
-            latency_pattern=RVC2_INFERENCE_LATENCY_RE,
-            log_level=dai.LogLevel.TRACE,
-            input_fps=input_fps,
-            num_threads=num_threads,
-            num_messages=num_messages,
-            benchmark_time=benchmark_time,
-            repetitions=repetitions,
-        )
+        return _random_input_data(model), configure_network
 
 
 def _load_model(

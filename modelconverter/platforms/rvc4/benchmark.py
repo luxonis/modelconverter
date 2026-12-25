@@ -20,12 +20,10 @@ from subprocess import CalledProcessError, SubprocessError
 from typing import Final
 
 import depthai as dai
-import numpy as np
-import numpy.typing as npt
 import polars as pl
 from depthai import XLinkPlatform
 from loguru import logger
-from luxonis_ml.typing import BaseModelExtraForbid, PathType
+from luxonis_ml.typing import PathType
 from rich.progress import track
 from typing_extensions import override
 
@@ -37,7 +35,12 @@ from modelconverter.platforms.base_benchmark import (
     get_option,
     get_optional_option,
 )
-from modelconverter.platforms.dai_benchmark import run_dai_benchmark
+from modelconverter.platforms.dai_benchmark import (
+    InputSpec,
+    create_input_data,
+    create_random_input,
+    run_dai_benchmark,
+)
 from modelconverter.platforms.rvc4.utils import (
     device_id_to_adb_id,
     get_device_info,
@@ -50,25 +53,6 @@ from modelconverter.utils import (
     subprocess_run,
 )
 from modelconverter.utils.log_latency import RVC4_INFERENCE_LATENCY_RE
-
-
-class InputSpec(BaseModelExtraForbid):
-    """Description of one model input to generate benchmark data for.
-
-    The shape is required: a random tensor cannot be made for an input
-    whose shape is unknown.
-
-    Attributes:
-        name: Name of the input tensor.
-        shape: Shape of the input tensor.
-        data_type: Data type of the input tensor.
-
-    """
-
-    name: str
-    shape: list[int]
-    data_type: DataType
-
 
 PROFILES: Final[list[str]] = [
     "low_balanced",
@@ -278,7 +262,7 @@ class RVC4Benchmark(Benchmark):
                         input_paths.append(f"{spec.name}:={input_path}")
 
                         if i < real_input_count:
-                            input_data = self._create_random_input(spec)
+                            input_data = create_random_input(spec)
                             local_input_path = local_inputs_dir / (
                                 f"{spec.name}_{i}.raw"
                             )
@@ -328,24 +312,6 @@ class RVC4Benchmark(Benchmark):
                 "done",
             ]
         )
-
-    @staticmethod
-    def _create_random_input(spec: InputSpec) -> npt.NDArray[np.generic]:
-        if spec.data_type is DataType.INT32:
-            # INT inputs are often token/index tensors;
-            # zero keeps synthetic benchmark inputs in a safe range.
-            return np.zeros(spec.shape, dtype=np.int32)
-        rng = np.random.default_rng()
-        if spec.data_type == DataType.INT8:
-            return rng.integers(-128, 128, size=spec.shape, dtype=np.int8)
-        if spec.data_type == DataType.INT16:
-            return rng.integers(-32768, 32768, size=spec.shape, dtype=np.int16)
-        if spec.data_type in {DataType.UINT8, DataType.UFXP8}:
-            return rng.integers(0, 256, size=spec.shape, dtype=np.uint8)
-        if spec.data_type in {DataType.UINT16, DataType.UFXP16}:
-            return rng.integers(0, 65536, size=spec.shape, dtype=np.uint16)
-
-        return rng.random(spec.shape).astype(spec.data_type.as_numpy_dtype())
 
     @staticmethod
     def _validate_dai_input_specs(input_specs: Iterable[InputSpec]) -> None:
@@ -623,12 +589,7 @@ class RVC4Benchmark(Benchmark):
 
         self._validate_dai_input_specs(input_specs)
 
-        input_data_packet = dai.NNData()
-        for spec in input_specs:
-            input_data = self._create_random_input(spec)
-            input_data_packet.addTensor(
-                spec.name, input_data, dataType=spec.data_type.as_dai_dtype()
-            )
+        input_data_packet = create_input_data(input_specs)
 
         device = dai.Device(
             dai.DeviceInfo(device_ip)

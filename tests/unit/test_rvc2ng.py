@@ -1,8 +1,10 @@
 """RVC2NG conversion contracts that can be checked without the SDK."""
 
+import csv
 import json
 import shutil
 import struct
+import sys
 import tarfile
 from pathlib import Path
 from unittest.mock import Mock
@@ -17,7 +19,10 @@ from onnx import TensorProto, helper
 from PIL import Image
 
 import modelconverter.__main__ as cli
-from modelconverter.platforms import base_exporter
+import modelconverter.platforms.rvc2ng.benchmark as ng_benchmark
+from modelconverter.platforms import base_exporter, get_benchmark
+from modelconverter.platforms.dai_benchmark import _node_latency
+from modelconverter.platforms.rvc2ng.benchmark import RVC2NGBenchmark
 from modelconverter.platforms.rvc2ng.exporter import (
     RVC2NGExporter,
     _reduce_before_sigmoid,
@@ -131,9 +136,22 @@ def _calibration_options(
     ]
 
 
-@pytest.mark.parametrize("calibration", [None, "png", "npy", "raw"])
+@pytest.mark.parametrize(
+    ("calibration", "tune"),
+    [
+        (None, False),
+        (None, True),
+        ("png", True),
+        ("npy", False),
+        ("raw", False),
+    ],
+)
 def test_native_archive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, calibration: str | None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    calibration: str | None,
+    *,
+    tune: bool,
 ):
     precision = "int8" if calibration else "float16"
     model = build_toy_conv_onnx(tmp_path / "toy.onnx")
@@ -178,6 +196,18 @@ def test_native_archive(
         return Mock(stdout=b"a3000conv : v2.3.0.1\n")
 
     monkeypatch.setattr(base_exporter, "subprocess_run", compiler)
+    tuning = (
+        [
+            "rvc2ng.tune_execution_order",
+            "true",
+            "rvc2ng.max_evals",
+            "42",
+            "rvc2ng.seed",
+            "7",
+        ]
+        if tune
+        else []
+    )
     command, bound, _ = cli.app.parse_args(
         [
             "convert",
@@ -190,13 +220,25 @@ def test_native_archive(
             "255",
             "keep_intermediate_outputs",
             "false",
+            *tuning,
             *_calibration_options(tmp_path / "images", calibration, frame),
         ]
     )
     assert bound.arguments["platform"] is Platform.RVC2NG
     command(*bound.args, **bound.kwargs)
-    result = tmp_path / "output" / "result"
-    with tarfile.open(result / "toy.rvc2ng.tar.xz") as archive:
+    archive_path = tmp_path / "output" / "result" / "toy.rvc2ng.tar.xz"
+    _check_archive(archive_path, precision, tune=tune)
+
+    benchmark = RVC2NGBenchmark(str(archive_path))
+    packet, configure = benchmark._prepare_network(Mock())
+    assert packet.getAllLayerNames() == ["img"]
+    network_node = Mock()
+    configure(network_node)
+    network_node.setNNArchive.assert_called_once()
+
+
+def _check_archive(archive_path: Path, precision: str, *, tune: bool) -> None:
+    with tarfile.open(archive_path) as archive:
         assert set(archive.getnames()) == {
             "config.json",
             "config.yaml",
@@ -208,9 +250,23 @@ def test_native_archive(
         network = json.load(cfg)["model"]
         info = archive.extractfile("buildinfo.json")
         assert info is not None
-        assert ("quantize" in json.load(info)["cmd_info"]) == (
-            precision == "int8"
-        )
+        commands = json.load(info)["cmd_info"]
+        assert ("quantize" in commands) == (precision == "int8")
+        export = commands["export"]
+        if tune:
+            assert export[-5:] == [
+                "--tune-exec-order",
+                "--max-evals",
+                "42",
+                "--seed",
+                "7",
+            ]
+        else:
+            assert not {
+                "--tune-exec-order",
+                "--max-evals",
+                "--seed",
+            }.intersection(export)
     assert network["metadata"]["precision"] == precision
     assert network["inputs"][0]["dtype"] == "uint8"
     assert network["inputs"][0]["preprocessing"]["dai_type"] == "BGR888p"
@@ -229,6 +285,163 @@ def test_native_archive(
 def test_invalid_quantization_options(opts: dict[str, object]):
     with pytest.raises(ValueError, match="RVC2NG"):
         RVC2NGConfig.model_validate(opts)
+
+
+def test_binary_benchmark_uses_native_inputs(tmp_path: Path):
+    path = tmp_path / "model.bin"
+    path.write_bytes(
+        _binary(
+            b"##### model_input image {1,3,8,8}  tensor(uint8)\n"
+            b"##### model_input prior {1,4}  tensor(float)\n"
+            b"##### model_output out {1,4}  tensor(float)\n"
+        )
+    )
+    benchmark = get_benchmark(Platform.RVC2NG, str(path))
+    assert isinstance(benchmark, RVC2NGBenchmark)
+    data, configure = benchmark._prepare_network(Mock())
+    assert {t.name: (t.dims, t.dataType) for t in data.getAllLayers()} == {
+        "image": ([1, 3, 8, 8], DataType.UINT8.as_dai_dtype()),
+        "prior": ([1, 4], DataType.FLOAT16.as_dai_dtype()),
+    }
+    network = Mock()
+    configure(network)
+    network.setModelPath.assert_called_once_with(path)
+
+
+def test_benchmark_rejects_ir_weights(tmp_path: Path):
+    path = tmp_path / "model.bin"
+    path.write_bytes(b"IR weights")
+    with pytest.raises(ValueError, match="native RVC2NG"):
+        RVC2NGBenchmark(str(path))._prepare_network(Mock())
+
+
+def test_rvc2ng_cli_defaults_to_depthai(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "model.bin"
+    path.write_bytes(_binary(b"no tensors"))
+    dai_benchmark = Mock(return_value={"fps": 400.0, "latency": 2.5})
+    monkeypatch.setattr(ng_benchmark, "benchmark_dai_model", dai_benchmark)
+    command, bound, _ = cli.app.parse_args(
+        [
+            "benchmark",
+            "rvc2ng",
+            "--model-path",
+            str(path),
+            "--device-ip",
+            "192.0.2.1",
+        ]
+    )
+    command(*bound.args, **bound.kwargs)
+    config = dai_benchmark.call_args.args[0]
+    assert config["device_ip"] == "192.0.2.1"
+    assert "num_images" not in config
+
+
+def test_native_dmp_benchmark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(sys.modules, "depthai", None)
+    monkeypatch.setitem(sys.modules, "lz4.block", None)
+    binary = _binary(b"no tensors")
+    Path("net.bin").write_bytes(binary)
+    Path("config.json").write_text(
+        json.dumps({"model": {"metadata": {"path": "net.bin"}}}),
+        encoding="utf-8",
+    )
+    with tarfile.open("toy.tar.xz", "w:xz") as archive:
+        archive.add("config.json")
+        archive.add("net.bin")
+
+    def upload(path: Path, remote: str) -> None:
+        assert path.read_bytes() == binary
+
+    ssh = Mock()
+    monkeypatch.setattr(ng_benchmark, "SSHHandler", ssh)
+    handler = ssh.return_value
+    handler.push.side_effect = upload
+    handler.shell.return_value = (
+        0,
+        (
+            "* run[799] 2[sec] 400.659[fps]\n"
+            "* Run[1000]  2495 usec ; [FPS] 400.659 fps ; "
+            "[DrambwR] 9150000 Bytes ; [DrambwW] 524160 Bytes ;"
+        ),
+        "",
+    )
+    command, bound, _ = cli.app.parse_args(
+        [
+            "benchmark",
+            "rvc2ng",
+            "--model-path",
+            "toy.tar.xz",
+            "--no-dai-benchmark",
+            "--device-ip",
+            "192.0.2.1",
+            "--num-images",
+            "1000",
+            "--save",
+            "--full",
+        ]
+    )
+    command(*bound.args, **bound.kwargs)
+    ssh.assert_called_once_with("192.0.2.1")
+    handler.push.assert_called_once()
+    remote = handler.push.call_args.args[1]
+    handler.shell.assert_any_call(
+        f"inference_single_session {remote} -n 1001 -p 0", check=False
+    )
+    with Path("toy.tar_benchmark_results.csv").open(encoding="utf-8") as file:
+        [row] = csv.DictReader(file)
+    assert row == {
+        "dai_benchmark": "false",
+        "device_ip": "192.0.2.1",
+        "num_images": "1000",
+        "latency": "2.495",
+        "fps": "400.659",
+        "dram_read_bytes": "9150000",
+        "dram_write_bytes": "524160",
+    }
+
+
+def test_dmp_failure_cleans_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "model.bin"
+    path.write_bytes(_binary(b"no tensors"))
+    ssh = Mock()
+    monkeypatch.setattr(ng_benchmark, "SSHHandler", ssh)
+    handler = ssh.return_value
+    handler.shell.return_value = (1, "", "inference_single_session: not found")
+    benchmark = RVC2NGBenchmark(str(path))
+    with pytest.raises(
+        RuntimeError, match="inference_single_session: not found"
+    ):
+        benchmark.run(dai_benchmark=False, device_ip="192.0.2.1")
+    assert handler.push.call_args.args[0] == path
+    assert handler.shell.call_args.args[0].startswith("rm -f ")
+
+
+def test_dmp_requires_device_and_positive_count(tmp_path: Path):
+    path = tmp_path / "model.bin"
+    path.write_bytes(_binary(b"no tensors"))
+    benchmark = RVC2NGBenchmark(str(path))
+    assert benchmark.default_configuration["dai_benchmark"] is True
+    with pytest.raises(ValueError, match="--device-ip"):
+        benchmark.run(dai_benchmark=False)
+    with pytest.raises(ValueError, match="--num-images"):
+        benchmark.run(dai_benchmark=False, device_ip="192.0.2.1", num_images=0)
+
+
+def test_node_latency_excludes_queue_waits():
+    state = Mock()
+    state.mainLoopTiming.durationStats.averageMicrosRecent = 33000
+    state.inputsGetTiming.durationStats.averageMicrosRecent = 30000
+    state.outputsSendTiming.durationStats.averageMicrosRecent = 50
+    assert _node_latency(state) == 2.95
+    state.mainLoopTiming.durationStats.averageMicrosRecent = 0
+    state.inputsGetTiming.durationStats.averageMicrosRecent = 0
+    state.outputsSendTiming.durationStats.averageMicrosRecent = 0
+    assert _node_latency(state) is None
 
 
 def test_yolo_head_keeps_scores_and_maximum():

@@ -233,6 +233,9 @@ stages:
       # INT8_STANDARD uses the input calibration data.
       quantization_mode: FP16_STANDARD
       exclude_layers: []
+      tune_execution_order: false
+      max_evals: 300
+      seed: 0
 
     # --- RVC4-Specific Arguments ---
     rvc4:

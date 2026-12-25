@@ -657,10 +657,16 @@ class RVC2NGConfig(PlatformConfig):
             ``INT8_STANDARD`` uses the input's calibration data.
         exclude_layers: Node names in the imported ONNX graph to keep
             in floating point during INT8 quantization.
+        tune_execution_order: Search for a faster execution order at export.
+        max_evals: Maximum number of candidate orders to evaluate.
+        seed: Random seed for the execution order search.
     """
 
     quantization_mode: QuantizationMode = QuantizationMode.FP16_STD
     exclude_layers: list[str] = Field(default_factory=list)
+    tune_execution_order: bool = False
+    max_evals: PositiveInt = 300
+    seed: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _validate_precision(self) -> Self:

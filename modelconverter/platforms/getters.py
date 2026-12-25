@@ -1,7 +1,7 @@
 """Factories for the platform-specific conversion components.
 
 Each platform provides an exporter and inferer. Benchmarking is available
-on RVC2, RVC3 and RVC4. Only RVC4 supports analysis and visualization.
+on RVC2, RVC2NG, RVC3 and RVC4. Only RVC4 supports analysis and visualization.
 Factories import each component lazily so other platforms can run without
 its dependencies.
 """
@@ -144,7 +144,9 @@ def get_benchmark(platform: Platform, model_path: str) -> Benchmark:
         return RVC4Benchmark(model_path)
 
     if platform is Platform.RVC2NG:
-        raise NotImplementedError("RVC2NG benchmarking is not supported.")
+        from modelconverter.platforms.rvc2ng.benchmark import RVC2NGBenchmark
+
+        return RVC2NGBenchmark(model_path)
 
     if platform is Platform.HAILO:  # pragma: no branch
         raise NotImplementedError("Hailo Benchmark is not implemented yet.")

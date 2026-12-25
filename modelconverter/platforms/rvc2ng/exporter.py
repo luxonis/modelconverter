@@ -218,18 +218,27 @@ class RVC2NGExporter(Exporter):
             onnx.save(model, imported)
         if not self._disable_calibration:
             imported = self._quantize(imported, model)
-        result = self._subprocess_run(
-            [
-                "a3000conv",
-                "--opmode",
-                "export",
-                "--model-input",
-                str(imported),
-                "--model-output",
-                str(work / "exported"),
-            ],
+        args = [
+            "a3000conv",
+            "--opmode",
             "export",
-        )
+            "--model-input",
+            str(imported),
+            "--model-output",
+            str(work / "exported"),
+        ]
+        config = self.config.rvc2ng
+        if config.tune_execution_order:
+            args.extend(
+                [
+                    "--tune-exec-order",
+                    "--max-evals",
+                    str(config.max_evals),
+                    "--seed",
+                    str(config.seed),
+                ]
+            )
+        result = self._subprocess_run(args, "export")
         binary = work / "exported" / imported.with_suffix(".bin").name
         if not is_rvc2ng_model(binary):
             raise ModelconverterException(f"Invalid RVC2NG export: {binary}")

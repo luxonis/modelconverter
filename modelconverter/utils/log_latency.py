@@ -7,8 +7,10 @@ is provided for each.
 """
 
 import re
+from typing import TYPE_CHECKING
 
-import depthai as dai
+if TYPE_CHECKING:
+    import depthai as dai
 
 RVC2_INFERENCE_LATENCY_RE = re.compile(
     r"NeuralNetwork inference took\s+'(?P<latency_ms>[0-9]+(?:\.[0-9]+)?)'\s+ms"
@@ -19,7 +21,7 @@ RVC4_INFERENCE_LATENCY_RE = re.compile(
 
 
 def parse_inference_latency(
-    log_message: dai.LogMessage, pattern: re.Pattern[str]
+    log_message: "dai.LogMessage", pattern: re.Pattern[str]
 ) -> float | None:
     """Extract an inference duration in milliseconds from a device log
     message.
