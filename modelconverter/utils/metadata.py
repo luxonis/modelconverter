@@ -155,7 +155,9 @@ def _dlc_tensor_metadata(
     import polars as pl
 
     name_column = f"{typ.capitalize()} Name"
-    df = pl.read_csv(io.StringIO(csv_text))
+    df = pl.read_csv(
+        io.StringIO(csv_text), schema_overrides={"Dimensions": pl.String}
+    )
     shapes = df.select(
         [
             pl.col(name_column),

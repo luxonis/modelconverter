@@ -122,6 +122,21 @@ def test_plain_csv(work_dir: Path):
     _assert_standard_io(get_metadata(path), DataType.FLOAT32)
 
 
+def test_rank_one_dlc_tensors(work_dir: Path):
+    """Single dimensions remain lists even when every row is numeric."""
+    path = work_dir / "rank_one.csv"
+    path.write_text(
+        "Input Name,Dimensions,Type\n"
+        "features,128,Float_32\n"
+        "Output Name,Dimensions,Type\n"
+        "pitch,1,Float_16\n"
+        "yaw,1,Float_16\n"
+    )
+    meta = get_metadata(path)
+    assert meta.input_shapes == {"features": [128]}
+    assert meta.output_shapes == {"pitch": [1], "yaw": [1]}
+
+
 def test_pipe_table_csv(work_dir: Path):
     """The pipe-delimited table branch is normalised into CSV.
 
